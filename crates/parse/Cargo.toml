@@ -1,0 +1,18 @@
+[package]
+name = "parse"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# テスト用の架空データを他のクレートにも見せる
+fixtures = []
+
+[dependencies]
+jiff = "1.1.1"
+serde_json = "1.0.157"
+thiserror = "2.0.27"
+
+[lints]
+workspace = true

@@ -1,0 +1,12 @@
+/target/
+/dist/
+/node_modules/
+/src-tauri/gen/schemas/
+*.log
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+
+# 実際の応答は配らない。手元の確認にだけ使う
+/local-samples/
