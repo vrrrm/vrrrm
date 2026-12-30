@@ -21,6 +21,9 @@ jobs:
         with:
           node-version: 24
       - run: rustup toolchain install stable --profile minimal
+      # 説明文を書き忘れていたら、時間のかかるビルドの前に止める
+      - run: test -s "docs/releases/$GITHUB_REF_NAME.md"
+        shell: bash
       # 配るものには、ほかのジョブが書いたキャッシュを混ぜない
       - run: npm ci
       - run: npm test
@@ -28,7 +31,7 @@ jobs:
       - run: npm run release
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      - run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "vrrrm $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
