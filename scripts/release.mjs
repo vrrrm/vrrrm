@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { collect, render } from "./licenses.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const KEY_FILE = path.join(os.homedir(), ".tauri", "autorace-next.key");
@@ -89,7 +90,11 @@ function main() {
   const built = path.join(target, "release/bundle/nsis", `${config.productName}_${version}_x64-setup.exe`);
   // 前に作ったものを、今回のものと取り違えない
   for (const file of [built, `${built}.sig`]) fs.rmSync(file, { force: true });
-  const overlay = JSON.stringify({ bundle: { createUpdaterArtifacts: true } });
+  const licenses = path.join(target, "THIRD-PARTY-LICENSES.txt");
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(licenses, render(collect(ROOT)));
+  const resources = { [licenses.replaceAll("\\", "/")]: path.basename(licenses) };
+  const overlay = JSON.stringify({ bundle: { createUpdaterArtifacts: true, resources } });
   const tauri = path.join(ROOT, "node_modules/@tauri-apps/cli/tauri.js");
   const { status } = spawnSync(process.execPath, [tauri, "build", "--ci", "--config", overlay], {
     cwd: ROOT,

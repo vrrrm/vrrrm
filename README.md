@@ -103,4 +103,4 @@ Windows の「設定」→「アプリ」→「インストールされている
 
 ## ライセンス
 
-[MIT](LICENSE)
+[MIT](LICENSE)。組み込んでいる部品のライセンスは、インストール先のフォルダ(`%LOCALAPPDATA%\vrrrm`)の `THIRD-PARTY-LICENSES.txt` にあります。
