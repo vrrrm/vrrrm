@@ -1,0 +1,51 @@
+# 開発
+
+使い方は [README](../README.md)、設計の理由と進め方は [design.md](design.md) にあります。
+
+## 構成
+
+| 場所 | 役割 |
+|---|---|
+| `crates/parse` | 応答の JSON を型に変える。通信も DB も使わない |
+| `crates/store` | 原本と表を SQLite に保存し、画面に出す形で読み出す。表の定義は [0001_init.sql](../crates/store/migrations/0001_init.sql) |
+| `crates/collector` | サイトへの送信。間隔・上限・停止・再開をここだけで決める |
+| `src-tauri` | 画面と上の3つをつなぐ |
+| `src` | React の画面。`src/generated` の型は `cargo test` が書き出すので、手で直さない |
+
+## 動かす
+
+Rust(stable)、Node.js 22.18 以上、Windows では Microsoft C++ Build Tools が必要です。
+
+```powershell
+npm install
+npm run tauri dev
+```
+
+普段のデータと分けて試すときは、環境変数 `AUTORACE_DB` に DB ファイルの場所を指定します。開発版では、`AUTORACE_SITE` に `http://127.0.0.1:ポート` を指定すると、公式サイトの代わりに自分の PC の中の偽サーバーへ送ります。
+
+## 確かめる
+
+```powershell
+cargo test --workspace
+cargo clippy --workspace --all-targets
+npm test
+npm run build
+```
+
+## 実際のデータの扱い
+
+集めたデータは配りません。公式サイトの応答も、リポジトリに入れません。テストは架空の選手名で作ったデータ(`crates/parse/src/fixtures.rs`)を使い、README の写真も架空のデータで撮ります。
+
+手元の応答で確かめたいときは `local-samples/responses.json` に `{"result/3/2026-12-26/1": {…}}` の形で置き、次を実行します。このフォルダは Git の対象外です。
+
+```powershell
+cargo test -p store -- --ignored --nocapture
+```
+
+## アイコン
+
+元の絵は `src-tauri/icons` の SVG です。直したら、次で全サイズを作り直します。
+
+```powershell
+node scripts/icons.mjs
+```
