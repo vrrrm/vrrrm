@@ -1,0 +1,370 @@
+//! 画面に出す内容を、架空の応答で確かめる。
+
+use jiff::civil::{Date, DateTime, date};
+use parse::{RaceKey, Resource, fixtures};
+use serde_json::{Value, json};
+use store::{SearchQuery, SearchRow, Store};
+
+fn later() -> DateTime {
+    date(2026, 12, 29).at(19, 0, 0, 0)
+}
+
+fn day(d: i8) -> Date {
+    date(2026, 12, d)
+}
+
+fn key(place: i64, d: i8, race_no: i64) -> RaceKey {
+    RaceKey::new(place, day(d), race_no).unwrap()
+}
+
+/// 伊勢崎の 12/24〜26 と川口の 12/25。12/26 の 1R は結果まで、2R は出走表だけ
+fn store() -> Store {
+    let mut s = Store::open_in_memory().unwrap();
+    let list = |place: i64, days: &[&str]| {
+        let days: Vec<Value> = days.iter().map(|d| json!({"raceDate": d, "finalRaceNo": 12})).collect();
+        json!([{"placeCode": place, "periodStartDate": days[0]["raceDate"], "title": "架空開催", "raceList": days}])
+    };
+    s.ingest(&Resource::HoldRecent(3), &list(3, &["2026-12-24", "2026-12-25", "2026-12-26"]), later())
+        .unwrap();
+    s.ingest(&Resource::HoldRecent(2), &list(2, &["2026-12-25"]), later()).unwrap();
+    let (one, two) = (key(3, 26, 1), key(3, 26, 2));
+    s.ingest(&Resource::Info(one), &fixtures::info(&one), later()).unwrap();
+    s.ingest(&Resource::Program(one), &fixtures::program(&one), later()).unwrap();
+    s.ingest(&Resource::Result(one), &fixtures::result(&one), later()).unwrap();
+    s.ingest(&Resource::Program(two), &fixtures::program(&two), later()).unwrap();
+    s
+}
+
+fn names(days: &[store::DayRow]) -> Vec<(i64, &str)> {
+    days.iter().map(|d| (d.place, &d.date[5..])).collect()
+}
+
+#[test]
+fn days_are_listed_from_the_newest() {
+    let s = store();
+    let all = s.days(None, 10).unwrap();
+    assert_eq!(names(&all.days), [(3, "12-26"), (2, "12-25"), (3, "12-25"), (3, "12-24")]);
+    assert!(!all.has_more);
+    let d = &all.days[0];
+    assert_eq!((d.races, d.results, d.final_race_no, d.day_no), (2, 1, Some(12), Some(3)));
+    assert_eq!((d.grade_name.as_deref(), d.first_start.as_deref()), (Some("普通開催"), Some("10:56")));
+    assert_eq!((all.days[1].races, all.days[1].results), (0, 0), "一覧にあるだけの日");
+
+    let page = s.days(None, 2).unwrap();
+    assert_eq!((page.days.len(), page.has_more), (2, true));
+    let page = s.days(None, 4).unwrap();
+    assert_eq!((page.days.len(), page.has_more), (4, false), "ちょうどの件数");
+    assert_eq!(names(&s.days(Some(2), 10).unwrap().days), [(2, "12-25")]);
+}
+
+#[test]
+fn a_day_knows_its_races_and_neighbours() {
+    let s = store();
+    let d = s.day(3, day(26)).unwrap().unwrap();
+    let races: Vec<_> = d.races.iter().map(|r| (r.race_no, r.has_result)).collect();
+    assert_eq!(races, [(1, true), (2, false)]);
+    let place_of = |k: &Option<store::DayKey>| k.as_ref().map(|k| (k.place, k.date[5..].to_owned()));
+    assert_eq!((place_of(&d.prev), place_of(&d.next)), (Some((3, "12-25".into())), None));
+    // 同じ日は場の順に並ぶ
+    let d = s.day(3, day(25)).unwrap().unwrap();
+    assert_eq!(
+        (place_of(&d.prev), place_of(&d.next)),
+        (Some((2, "12-25".into())), Some((3, "12-26".into())))
+    );
+    assert_eq!(s.day(6, day(26)).unwrap(), None);
+}
+
+#[test]
+fn today_ignores_what_was_fetched_yesterday() {
+    let mut s = store();
+    let body = json!({"today": [{"placeCode": 3, "periodStartDate": "2026-12-28", "paragraphday": 2,
+        "nowRaceNo": 4, "raceName": "架空特別", "distance": 3100, "liveStartTime": "10:30", "liveEndTime": "16:30"}]});
+    let list = Resource::HoldToday;
+    s.ingest(&list, &body, day(29).at(9, 0, 0, 0)).unwrap();
+
+    let today = s.today(day(29)).unwrap();
+    assert_eq!(today.checked_at.as_deref(), Some("2026-12-29T09:00:00"));
+    let m = &today.meetings[..];
+    assert_eq!((m.len(), m[0].day.place, m[0].day.day_no), (1, 3, Some(2)));
+    assert_eq!((m[0].race_no, m[0].distance_m), (Some(4), Some(3100)));
+    assert_eq!(m[0].live_start_time.as_deref(), Some("10:30"));
+
+    let tomorrow = s.today(day(30)).unwrap();
+    assert_eq!((tomorrow.checked_at, tomorrow.meetings.len()), (None, 0));
+    // 一覧を確かめていなくても、集めてある日は出す
+    let saved = s.today(day(26)).unwrap();
+    assert_eq!((saved.meetings.len(), saved.meetings[0].live_start_time.clone()), (1, None));
+}
+
+#[test]
+fn a_race_shows_everything_that_was_saved() {
+    let mut s = store();
+    let race = key(3, 26, 1);
+    let mut result = fixtures::result(&race);
+    // 1着だった4号車を事故にする
+    fixtures::add_accident(&mut result, 0);
+    s.ingest(&Resource::Result(race), &result, later()).unwrap();
+    let mut odds = fixtures::odds();
+    odds["salesInfo"]["tns"] = json!({"salesCount": 226});
+    s.ingest(&Resource::Odds(race), &odds, later()).unwrap();
+    s.set_memo(&race, "覚え書き", later()).unwrap();
+
+    let r = s.race(&race).unwrap().unwrap();
+    assert_eq!((r.race_name.as_deref(), r.start_time.as_deref()), (Some("架空特別"), Some("10:56")));
+    assert_eq!((r.before.temp, r.at_start.temp, r.at_start.situation), (Some(2.0), Some(5.0), Some(5)));
+    assert_eq!(r.entries.iter().map(|e| e.car_no).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!((r.entries[0].player_name.as_str(), r.entries[0].trial_ms), ("架空　一郎", Some(3410)));
+
+    let order: Vec<_> = r.results.iter().map(|x| (x.finish_order, x.car_no)).collect();
+    assert_eq!(order[0], (Some(2), 5));
+    assert_eq!(order[7], (None, 4), "着のない選手は最後");
+    assert_eq!((r.results[0].trial_ms, r.results[0].bike_name.as_deref()), (Some(3450), Some("カクウ")));
+
+    let bets: Vec<_> = r.payouts.iter().map(|p| p.bet_type.as_str()).collect();
+    assert_eq!(bets, ["tns", "fns", "fns", "fns", "rtw", "rfw", "rt3", "rf3", "wid", "wid", "wid"]);
+
+    let view = r.odds.unwrap();
+    let counts: Vec<_> = view.bets.iter().map(|b| (b.bet_type, b.odds.len(), b.votes)).collect();
+    assert_eq!(counts[0], ("tns", 8, Some(226)));
+    assert_eq!(counts[4], ("rt3", 336, None));
+    assert_eq!((view.checked_at.as_str(), r.memo.as_deref()), ("2026-12-29T19:00:00", Some("覚え書き")));
+
+    let two = s.race(&key(3, 26, 2)).unwrap().unwrap();
+    assert_eq!((two.entries.len(), two.results.len(), two.odds.is_none()), (8, 0, true));
+    assert_eq!(s.race(&key(3, 26, 3)).unwrap(), None);
+}
+
+#[test]
+fn the_newest_odds_are_shown() {
+    let mut s = store();
+    let race = key(3, 26, 1);
+    for (hour, win) in [(10, "9.9"), (11, "1.5")] {
+        let body = json!({"tnsOddsList": {"1": win}});
+        s.ingest(&Resource::Odds(race), &body, day(26).at(hour, 0, 0, 0)).unwrap();
+    }
+    let odds = s.race(&race).unwrap().unwrap().odds.unwrap();
+    assert_eq!((odds.checked_at.as_str(), odds.bets[0].odds[0].low), ("2026-12-26T11:00:00", Some(1.5)));
+}
+
+#[test]
+fn laps_are_lined_up_by_car() {
+    let mut s = store();
+    let race = key(3, 26, 1);
+    let mut result = fixtures::result(&race);
+    // 8号車は4周目から、7号車は6周目から順位が付かない。応答は、ゴールから1周目へ逆に並んでいる
+    for lap in result["grandNoteList"].as_array_mut().unwrap() {
+        let no = lap["lapNo"].as_i64().unwrap();
+        lap["rankList"].as_array_mut().unwrap().retain(|p| {
+            let car = p["carNo"].as_str().unwrap();
+            !(car == "8" && no >= 4 || car == "7" && no >= 6)
+        });
+    }
+    s.ingest(&Resource::Result(race), &result, later()).unwrap();
+    let laps = s.race(&race).unwrap().unwrap().laps;
+    // 架空の応答は、6周目までは車番の順、ゴールは結果の順
+    assert_eq!(laps[0].car_no, 4);
+    assert_eq!(laps[0].ranks, [4, 4, 4, 4, 4, 4, 1].map(Some));
+    let cars: Vec<_> = laps.iter().map(|l| l.car_no).collect();
+    assert_eq!(cars[6..], [7, 8], "先に消えた車ほど後ろ");
+    assert_eq!(laps[6].ranks, [Some(7), Some(7), Some(7), Some(7), Some(7), None, None]);
+    assert_eq!(laps[7].ranks, [Some(8), Some(8), Some(8), None, None, None, None]);
+
+    assert!(s.race(&key(3, 26, 2)).unwrap().unwrap().laps.is_empty());
+}
+
+/// 時刻、最初からの秒数、締切後か
+type Point = (String, i64, bool);
+/// 車番と、時点ごとの単勝
+type Line = (i64, Vec<Option<f64>>);
+
+fn odds_history(s: &Store, race: &RaceKey) -> (Vec<Point>, Vec<Line>) {
+    let h = s.race(race).unwrap().unwrap().odds_history;
+    (
+        h.points.into_iter().map(|p| (p.at[5..].to_owned(), p.elapsed_s, p.closed)).collect(),
+        h.cars.into_iter().map(|c| (c.car_no, c.win)).collect(),
+    )
+}
+
+#[test]
+fn odds_are_followed_until_the_vote_closes() {
+    let mut s = store();
+    let race = key(3, 26, 1);
+    let mut fetch = |d: i8, h: i8, m: i8, win: Value| {
+        s.ingest(&Resource::Odds(race), &json!({"tnsOddsList": win}), day(d).at(h, m, 0, 0)).unwrap();
+    };
+    fetch(26, 10, 0, json!({"1": "9.9", "2": "2.0", "3": "0.0"}));
+    // 同じ内容を2回確かめた。推移には最後に見た時刻だけを足す
+    fetch(26, 10, 10, json!({"1": "9.9", "2": "2.0", "3": "0.0"}));
+    fetch(26, 10, 20, json!({"1": "9.9", "2": "2.0", "3": "0.0"}));
+    // 2号車が欠車になった
+    fetch(26, 10, 53, json!({"1": "1.5", "3": "4.0"}));
+    // 投票の締切は 10:54。締切後は最後の1つだけ
+    fetch(26, 10, 54, json!({"1": "1.4", "3": "4.1"}));
+    fetch(26, 11, 30, json!({"1": "1.3", "3": "4.2"}));
+    fetch(27, 9, 0, json!({"1": "1.3", "3": "4.2"}));
+    let (points, cars) = odds_history(&s, &race);
+    let points: Vec<_> = points.iter().map(|(at, s, closed)| (at.as_str(), *s, *closed)).collect();
+    assert_eq!(
+        points,
+        [
+            ("12-26T10:00:00", 0, false),
+            ("12-26T10:20:00", 1200, false),
+            ("12-26T10:53:00", 3180, false),
+            ("12-27T09:00:00", 82800, true)
+        ]
+    );
+    assert_eq!(
+        cars,
+        [
+            (1, vec![Some(9.9), Some(9.9), Some(1.5), Some(1.3)]),
+            (2, vec![Some(2.0), Some(2.0), None, None]),
+            (3, vec![None, None, Some(4.0), Some(4.2)]),
+        ]
+    );
+}
+
+#[test]
+fn without_a_closing_time_the_next_day_counts_as_closed() {
+    let mut s = store();
+    let race = key(3, 26, 2);
+    for (d, h, win) in [(26, 23, "2.0"), (27, 0, "3.0"), (28, 0, "4.0")] {
+        s.ingest(&Resource::Odds(race), &json!({"tnsOddsList": {"1": win}}), day(d).at(h, 0, 0, 0)).unwrap();
+    }
+    let (points, cars) = odds_history(&s, &race);
+    assert_eq!(points.iter().map(|p| p.2).collect::<Vec<_>>(), [false, true]);
+    assert_eq!(cars, [(1, vec![Some(2.0), Some(4.0)])]);
+
+    let empty = odds_history(&s, &key(3, 26, 1));
+    assert_eq!(empty, (vec![], vec![]));
+}
+
+#[test]
+fn track_conditions_are_those_at_the_start() {
+    let mut s = store();
+    // 発走時 5(斑)の1着と、過去成績の 1(湿)が2走(4着と事故)
+    let tracks = |s: &Store| -> Vec<_> {
+        let p = s.player("0004").unwrap().unwrap();
+        assert_eq!(p.by_track.iter().map(|t| t.runs).sum::<i64>(), p.stats.runs, "走の数が合う");
+        p.by_track.iter().map(|t| (t.situation, t.runs, t.first, t.top3)).collect()
+    };
+    assert_eq!(tracks(&s), [(Some(1), 2, 0, 0), (Some(5), 1, 1, 1)]);
+    let wet = &s.player("0004").unwrap().unwrap().by_track[0];
+    assert_eq!((wet.avg_trial_ms, wet.avg_st_ms), (Some(3420.0), Some(250.0)));
+
+    // 発走時の内容がまだないとき、0 は「良」と数えず、発表時の値でも補わない
+    let race = key(3, 26, 1);
+    let mut info = fixtures::info(&race);
+    info["raceSituationCode"] = json!(0);
+    s.ingest(&Resource::Info(race), &info, later()).unwrap();
+    assert_eq!(tracks(&s), [(Some(0), 1, 1, 1), (Some(1), 2, 0, 0)]);
+    assert_eq!(s.race(&race).unwrap().unwrap().at_start.situation, Some(0));
+    info["raceSituationCode"] = Value::Null;
+    s.ingest(&Resource::Info(race), &info, later()).unwrap();
+    assert_eq!(tracks(&s), [(Some(1), 2, 0, 0), (None, 1, 1, 1)], "発表時の 2 で補わない");
+    info["raceSituationCode"] = json!(0);
+    info["raceWeather"] = Value::Null;
+    s.ingest(&Resource::Info(race), &info, later()).unwrap();
+    assert_eq!(tracks(&s), [(Some(1), 2, 0, 0), (None, 1, 1, 1)]);
+    assert_eq!(s.race(&race).unwrap().unwrap().at_start.situation, None);
+
+    // 出走表の過去成績に同じレースがあれば、そちらの値で分かる
+    let next = key(3, 26, 2);
+    let mut program = fixtures::program(&next);
+    let run = &mut program["latest3List"]["0004"][0];
+    run["raceDate"] = json!("2026-12-26");
+    run["placeCode"] = json!(3);
+    run["raceNo"] = json!(1);
+    run["situationCode"] = json!(4);
+    // 欠車は走っていないので、走路状態ごとの出走にも数えない
+    let absent = &mut program["latest3List"]["0004"][1];
+    absent["raceDate"] = json!("2026-10-02");
+    absent["accidentName"] = json!("欠責");
+    absent["situationCode"] = json!(2);
+    s.ingest(&Resource::Program(next), &program, later()).unwrap();
+    assert_eq!(tracks(&s), [(Some(1), 2, 0, 0), (Some(4), 1, 1, 1)]);
+}
+
+#[test]
+fn players_are_found_by_part_of_the_name() {
+    let mut s = store();
+    let list = json!([{"playerList": [{"playerCode": "0001", "playerName": "架空　一郎", "playerNameKana": "カクウ　イチロウ"}]}]);
+    s.ingest(&Resource::Players, &list, later()).unwrap();
+    let found = |q: &str| -> Vec<String> {
+        s.players(q, false, 100).unwrap().players.into_iter().map(|p| p.code).collect()
+    };
+    assert_eq!(found("").len(), 8);
+    // 間の空白は、あってもなくてもよい
+    for q in ["架空一郎", "架空 一郎", "空　一", "0001", "かくういち", "ウイチ"] {
+        assert_eq!(found(q), ["0001"], "{q}");
+    }
+    // 記号は、何にでも当たる印ではなく文字として扱う
+    assert!(found("%").is_empty() && found("_").is_empty() && found("\\").is_empty());
+
+    let page = s.players("架空", false, 3).unwrap();
+    assert_eq!((page.players.len(), page.total), (3, 8));
+}
+
+#[test]
+fn favorites_are_kept_even_without_a_name() {
+    let s = store();
+    s.set_favorite("0002", true, later()).unwrap();
+    s.set_favorite("9999", true, later()).unwrap();
+    let page = s.players("", true, 100).unwrap();
+    let got: Vec<_> = page.players.iter().map(|p| (p.name.as_str(), p.favorite)).collect();
+    assert_eq!(got, [("架空　二郎", true), ("9999", true)]);
+    assert!(!s.player("0001").unwrap().unwrap().player.favorite);
+}
+
+#[test]
+fn a_player_page_mixes_collected_and_past_runs() {
+    let mut s = store();
+    let profile = Resource::Profile("0004".to_owned());
+    s.ingest(&profile, &json!({"profile": {"age": 30}}), later()).unwrap();
+    let p = s.player("0004").unwrap().unwrap();
+    // 収集した 12/26 1R の1着と、出走表に付いてきた 12/25(4着)・10/01(事故)
+    let runs: Vec<_> = p.history.rows.iter().map(|r| (&r.date[5..], r.finish_order, r.collected)).collect();
+    assert_eq!(runs, [("12-26", Some(1), true), ("12-25", Some(4), false), ("10-01", None, false)]);
+    assert_eq!((p.history.total, p.stats.runs, p.stats.first, p.stats.accidents), (3, 3, 1, 1));
+    let groups = |g: &[store::StatGroup]| g.iter().map(|g| (g.key, g.runs, g.first)).collect::<Vec<_>>();
+    assert_eq!(groups(&p.by_place), [(3, 3, 1)]);
+    assert_eq!(groups(&p.by_car), [(4, 1, 1)]);
+    assert_eq!(p.profile.unwrap().body["profile"]["age"], 30);
+    assert_eq!(s.player("0000").unwrap(), None);
+}
+
+#[test]
+fn search_narrows_by_each_condition() {
+    let mut s = store();
+    let other = RaceKey::new(2, day(25), 5).unwrap();
+    let mut result = fixtures::result(&other);
+    fixtures::add_accident(&mut result, 7);
+    result["refundInfo"]["rt3"]["list"][0]["refund"] = json!(98760);
+    s.ingest(&Resource::Result(other), &result, later()).unwrap();
+    let rows = |q: SearchQuery| s.search(&q).unwrap().rows;
+    let races = |rows: &[SearchRow]| {
+        let mut r: Vec<_> = rows.iter().map(|r| (r.place, r.race_no)).collect();
+        r.dedup();
+        (r, rows.len())
+    };
+    let q = SearchQuery::default;
+
+    let all = rows(q());
+    assert_eq!(races(&all), (vec![(3, 1), (2, 5)], 16));
+    assert_eq!((all[0].finish_order, all[0].title.as_deref()), (Some(1), Some("架空開催")));
+    assert_eq!((all[15].finish_order, all[15].accident_name.as_deref()), (None, Some("落車")));
+    assert_eq!(races(&rows(SearchQuery { player: Some("架空四郎".into()), ..q() })).1, 2);
+    assert_eq!(races(&rows(SearchQuery { place: Some(2), ..q() })).0, [(2, 5)]);
+    assert_eq!(races(&rows(SearchQuery { from: Some("2026-12-26".into()), ..q() })).0, [(3, 1)]);
+    assert_eq!(races(&rows(SearchQuery { to: Some("2026-12-25".into()), ..q() })).0, [(2, 5)]);
+    assert_eq!(rows(SearchQuery { order_min: Some(2), order_max: Some(3), ..q() }).len(), 4);
+    assert_eq!(rows(SearchQuery { order_min: Some(8), ..q() }).len(), 1, "事故は8着以下に入れない");
+    // 賭式を選ばなければ、どの賭式の払戻でも当たる
+    assert_eq!(races(&rows(SearchQuery { min_refund: Some(98760), ..q() })).0, [(2, 5)]);
+    let bet = |b: &str| rows(SearchQuery { min_refund: Some(1590), bet_type: Some(b.into()), ..q() });
+    assert_eq!(races(&bet("rt3")).0, [(3, 1), (2, 5)]);
+    assert!(bet("tns").is_empty());
+    // 画面の空欄は空文字で届く
+    let blank =
+        SearchQuery { player: Some(" ".into()), from: Some(String::new()), to: Some(String::new()), ..q() };
+    assert_eq!(rows(blank).len(), 16);
+}

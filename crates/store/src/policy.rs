@@ -1,14 +1,38 @@
 //! 取り直すかどうかの判断。アクセスを減らす要なので、ここだけに置く。
 
 use crate::{StoreError, clock::stamp};
-use jiff::{Span, civil::DateTime};
-use parse::Resource;
+use jiff::{
+    Span,
+    civil::{Date, DateTime, Time},
+};
+use parse::{RaceKey, Resource};
 use rusqlite::{Connection, OptionalExtension};
 
 /// 「0件」だった資源を、開催日から何日まで確かめ直すか
 const EMPTY_RETRY_DAYS: i64 = 7;
 /// 開催当日に同じ資源を取り直すまでの時間
 const SAME_DAY_MINUTES: i64 = 10;
+/// 発走から結果が出るまでの、少なくともかかる時間
+const RESULT_AFTER_MINUTES: i64 = 5;
+/// 日付が変わっても、この時刻までは前の日の開催が続いているとみなす。
+/// ミッドナイト開催の中継は 24:05 まである
+const DAY_STARTS_AT: i8 = 1;
+
+/// 開催の区切りで数えた今日
+fn racing_day(now: DateTime) -> Date {
+    now.saturating_sub(Span::new().hours(DAY_STARTS_AT)).date()
+}
+
+/// 発走時刻が分かっていて、まだ結果が出ていないはずのとき真
+fn before_finish(conn: &Connection, race: &RaceKey, now: DateTime) -> Result<bool, StoreError> {
+    let start: Option<String> = conn
+        .query_row("SELECT start_time FROM races WHERE race_id = ?1", [race.id()], |r| r.get(0))
+        .optional()?
+        .flatten();
+    let Some(start) = start.and_then(|s| s.parse::<Time>().ok()) else { return Ok(false) };
+    let earliest = race.date.to_datetime(start).saturating_add(Span::new().minutes(RESULT_AFTER_MINUTES));
+    Ok(now < earliest)
+}
 
 pub(crate) fn record(
     conn: &Connection,
@@ -23,17 +47,18 @@ pub(crate) fn record(
             let limit = race.date.saturating_add(Span::new().days(EMPTY_RETRY_DAYS));
             if now.date() > limit { "gone" } else { "empty" }
         }
-        Some(race) if now.date() > race.date => "final",
+        Some(race) if racing_day(now) > race.date => "final",
         None if blank => "empty",
         _ => "provisional",
     };
-    // 前に取れていた内容があれば、後から0件と言われても状態は変えない
+    // 前に取れていた内容があれば、後から0件と言われても消さない。もう取れない時期なら、それで確定にする
     conn.execute(
         "INSERT INTO resource_state (resource, state, raw_id, checked_at, parsed_by)
          VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (resource) DO UPDATE SET
             checked_at = excluded.checked_at,
-            state     = CASE WHEN ?6 AND state IN ('provisional','final') THEN state ELSE excluded.state END,
+            state     = CASE WHEN ?6 AND state IN ('provisional','final')
+                             THEN IIF(excluded.state = 'gone', 'final', state) ELSE excluded.state END,
             raw_id    = CASE WHEN ?6 AND state IN ('provisional','final') THEN raw_id ELSE excluded.raw_id END,
             parsed_by = CASE WHEN ?6 AND state IN ('provisional','final') THEN parsed_by ELSE excluded.parsed_by END",
         (resource.to_string(), state, raw_id, stamp(now), parsed_by, blank),
@@ -46,6 +71,11 @@ pub(crate) fn should_fetch(
     resource: &Resource,
     now: DateTime,
 ) -> Result<bool, StoreError> {
+    if let Resource::Result(race) = resource
+        && before_finish(conn, race, now)?
+    {
+        return Ok(false);
+    }
     let known: Option<(String, String)> = conn
         .query_row(
             "SELECT state, checked_at FROM resource_state WHERE resource = ?1",
@@ -57,6 +87,10 @@ pub(crate) fn should_fetch(
     let older_than = |span: Span| checked_at < stamp(now.saturating_sub(span));
 
     let Some(race) = resource.race() else {
+        // 日付が変われば、開催の顔ぶれも変わる
+        if *resource == Resource::HoldToday && checked_at[..10] != *now.date().to_string() {
+            return Ok(true);
+        }
         return Ok(older_than(match resource {
             Resource::HoldToday => Span::new().minutes(SAME_DAY_MINUTES),
             Resource::HoldRecent(_) => Span::new().days(1),
@@ -64,13 +98,13 @@ pub(crate) fn should_fetch(
             _ => Span::new().days(30),
         }));
     };
-    let after_race_day = now.date() > race.date;
+    let today = racing_day(now);
+    let after_race_day = today > race.date;
     Ok(match state.as_str() {
         "final" | "gone" => false,
-        "provisional" if after_race_day => true,
         // 結果は一度出れば変わりにくいので、当日は取り直さない
-        "provisional" if matches!(resource, Resource::Result(_)) => false,
-        "empty" if after_race_day => checked_at[..10] < *now.date().to_string(),
+        "provisional" if !after_race_day && matches!(resource, Resource::Result(_)) => false,
+        "provisional" | "empty" if after_race_day => checked_at < stamp(today.at(DAY_STARTS_AT, 0, 0, 0)),
         _ => older_than(Span::new().minutes(SAME_DAY_MINUTES)),
     })
 }

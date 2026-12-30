@@ -1,44 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use serde::Serialize;
-use std::{error::Error, path::PathBuf, sync::Mutex};
-use store::{Store, StoreError};
-use tauri::{Manager, State};
+mod collect;
+mod legacy;
+mod state;
+mod update;
+mod view;
 
-/// 開けなかったときも画面を出し、理由を見せる
-struct AppState {
-    store: Mutex<Result<Store, String>>,
-}
+use state::AppState;
+use std::{error::Error, path::PathBuf};
+use tauri::Manager;
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Overview {
-    schema_version: i64,
-    raw_responses: i64,
-    races: i64,
-    players: i64,
-}
-
-#[tauri::command]
-fn overview(state: State<'_, AppState>) -> Result<Overview, String> {
-    let guard =
-        state.store.lock().map_err(|_| "内部エラーが起きました。アプリを再起動してください".to_owned())?;
-    let o = guard.as_ref().map_err(Clone::clone)?.overview().map_err(|e| e.to_string())?;
-    Ok(Overview {
-        schema_version: o.schema_version,
-        raw_responses: o.raw_responses,
-        races: o.races,
-        players: o.players,
-    })
-}
-
-fn open_store(path: &std::path::Path) -> Result<Store, StoreError> {
-    let mut store = Store::open(path)?;
-    if store.needs_rebuild()? {
-        store.rebuild()?;
-    }
-    Ok(store)
-}
+/// サイトに名乗る名前。ブラウザのふりはしない
+const USER_AGENT: &str = concat!("autorace-next/", env!("CARGO_PKG_VERSION"));
 
 fn database_path(app: &tauri::App) -> Result<PathBuf, Box<dyn Error>> {
     // 開発中に普段のデータと分けるため、環境変数で場所を変えられる
@@ -50,12 +23,42 @@ fn database_path(app: &tauri::App) -> Result<PathBuf, Box<dyn Error>> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            let store = open_store(&database_path(app)?).map_err(|e| e.to_string());
-            app.manage(AppState { store: Mutex::new(store) });
+            app.manage(AppState::open(&database_path(app)?));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![overview])
+        .invoke_handler(tauri::generate_handler![
+            view::today,
+            view::days,
+            view::day,
+            view::race,
+            view::set_memo,
+            view::players,
+            view::player,
+            view::set_favorite,
+            view::search,
+            collect::overview,
+            collect::collector_status,
+            collect::collect_today,
+            collect::collect_recent,
+            collect::collect_range,
+            collect::fetch_today,
+            collect::fetch_recent,
+            collect::fetch_odds,
+            collect::fetch_race,
+            collect::fetch_players,
+            collect::fetch_profile,
+            collect::collector_pause,
+            collect::collector_resume,
+            collect::collector_clear,
+            legacy::legacy_path,
+            legacy::legacy_summary,
+            legacy::legacy_import,
+            update::app_info,
+            update::update_check,
+            update::update_install,
+        ])
         .run(tauri::generate_context!())
         .expect("アプリを起動できませんでした");
 }

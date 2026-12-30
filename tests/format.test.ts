@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  comboLabel,
+  dayLabel,
+  finishLabel,
+  jobLabel,
+  meetingName,
+  oddsLabel,
+  oddsRange,
+  personName,
+  placeName,
+  rate,
+  seconds,
+  tightName,
+  timeLabel,
+  trackLabel,
+} from "../src/format.ts";
+import { pick, pickList, pickText } from "../src/pick.ts";
+
+test("時間は、公式と同じ桁数で出す", () => {
+  assert.equal(seconds(3460, 2), "3.46");
+  assert.equal(seconds(3400, 3), "3.400");
+  assert.equal(seconds(0, 2), "0.00");
+  assert.equal(seconds(-20, 2), "-0.02");
+  assert.equal(seconds(null, 2), "");
+});
+
+test("日付に曜日を付ける", () => {
+  assert.equal(dayLabel("2026-12-26"), "12/26(土)");
+  assert.equal(dayLabel("2026-03-01", true), "2026/3/1(日)");
+  assert.equal(timeLabel("2026-12-30T01:31:51"), "12/30 01:31");
+});
+
+test("オッズは 1000 倍以上で小数を出さない", () => {
+  assert.equal(oddsLabel(2), "2.0");
+  assert.equal(oddsLabel(999.9), "999.9");
+  assert.equal(oddsLabel(2324), "2324");
+  assert.equal(oddsRange(1.1, 1.4), "1.1 - 1.4");
+  assert.equal(oddsRange(5.5, 5.5), "5.5");
+  assert.equal(oddsRange(null, null), "票なし");
+});
+
+test("着順どおりに当てる賭式だけ矢印でつなぐ", () => {
+  assert.equal(comboLabel("rt3", [4, 5, 7]), "4 → 5 → 7");
+  assert.equal(comboLabel("rf3", [4, 5, 7]), "4 - 5 - 7");
+  assert.equal(comboLabel("tns", ["4"]), "4");
+});
+
+test("着のない選手には理由を出す", () => {
+  assert.equal(finishLabel(1, null), "1");
+  assert.equal(finishLabel(null, "落車"), "落車");
+  assert.equal(finishLabel(null, null), "着なし");
+});
+
+test("名前の空白を1つにそろえる", () => {
+  assert.equal(personName("架空　　一郎"), "架空 一郎");
+  assert.equal(personName(" 架空 一郎 "), "架空 一郎");
+});
+
+test("場の名前の、字の間の空白を取る", () => {
+  assert.equal(tightName("浜　松"), "浜松");
+  assert.equal(tightName("伊勢崎"), "伊勢崎");
+});
+
+test("開催名から、場と日付で分かる部分を除く", () => {
+  assert.equal(meetingName("令和８年度架空市営　普通開催　１２／２４～"), "普通開催");
+  assert.equal(meetingName("令和８年度架空市営　架空アフター５　１／１６～"), "架空アフター5");
+  assert.equal(meetingName("令和８年度ＧⅠ架空記念杯"), "GⅠ架空記念杯");
+  assert.equal(meetingName("第40回ＳＧ架空選手権"), "第40回SG架空選手権");
+  assert.equal(meetingName("架空フェスタ"), "架空フェスタ");
+  assert.equal(meetingName("令和８年度"), "令和８年度", "何も残らないなら、元のまま出す");
+});
+
+test("知らないコードを、知っているふりをして出さない", () => {
+  assert.equal(placeName(3), "伊勢崎");
+  assert.equal(placeName(9), "場9");
+  assert.equal(placeName(null), "");
+  assert.equal(trackLabel(5), "斑");
+  assert.equal(trackLabel(0), "良");
+  assert.equal(trackLabel(2), "風");
+  assert.equal(trackLabel(4), "荒");
+  assert.equal(trackLabel(3), "");
+  assert.equal(trackLabel(null), "");
+});
+
+test("割合", () => {
+  assert.equal(rate(1, 3), "33.3%");
+  assert.equal(rate(0, 0), "-");
+});
+
+test("依頼を読める言葉にする", () => {
+  assert.equal(jobLabel("result/3/2026-12-26/1"), "伊勢崎 2026-12-26 1R 結果");
+  assert.equal(jobLabel("hold/today"), "本日の開催");
+  assert.equal(jobLabel("hold/recent/3"), "伊勢崎の最近の開催の一覧");
+  assert.equal(jobLabel("recent/3"), "伊勢崎の最近の開催");
+  assert.equal(jobLabel("day/3/2026-12-26"), "伊勢崎 2026-12-26");
+  assert.equal(jobLabel("profile/0001"), "選手 0001 のプロフィール");
+});
+
+test("形の分からない応答でも、読めた値だけを拾う", () => {
+  const body = { a: { b: " 値 ", n: 0, blank: "", list: [1] } };
+  assert.equal(pickText(body, "a.b"), "値");
+  assert.equal(pickText(body, "a.n"), "0");
+  assert.equal(pickText(body, "a.blank"), null);
+  assert.equal(pickText(body, "a.list"), null);
+  assert.equal(pickText(null, "a.b"), null);
+  assert.equal(pick(body, "a.b.c"), undefined);
+  assert.deepEqual(pickList(body, "a.list"), [1]);
+  assert.deepEqual(pickList(body, "a.b"), []);
+});

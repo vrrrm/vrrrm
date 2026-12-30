@@ -3,19 +3,24 @@
 mod clock;
 mod derive;
 mod error;
+mod legacy;
 mod migrate;
 mod policy;
+mod queue;
 mod raw;
-mod stats;
+mod read;
 mod user;
 
 pub use clock::jst_now;
 pub use error::StoreError;
-pub use stats::PlayerStats;
+pub use legacy::{Imported, Legacy, LegacySummary};
+pub use parse::{RaceKey, Resource};
+pub use queue::{Job, Priority, QueueCounts, Task};
+pub use read::*;
 
 use jiff::civil::DateTime;
-use parse::{PARSER_VERSION, Resource};
-use rusqlite::Connection;
+use parse::PARSER_VERSION;
+use rusqlite::{Connection, TransactionBehavior};
 use serde_json::Value;
 use std::path::Path;
 
@@ -26,6 +31,35 @@ pub struct Store {
 /// 読めなかったときは負にする。版が同じうちは、作り直しても結果が変わらないため
 fn parsed_by(ok: bool) -> i64 {
     if ok { PARSER_VERSION } else { -PARSER_VERSION }
+}
+
+/// 派生の表を、原本を取得した順に読み直して作る
+fn replay(conn: &Connection) -> Result<Rebuilt, StoreError> {
+    derive::clear(conn)?;
+    let mut report = Rebuilt::default();
+    let mut stmt = conn.prepare(
+        "SELECT raw_id, resource, fetched_at, body_z FROM raw_responses ORDER BY fetched_at, raw_id",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let raw_id: i64 = row.get(0)?;
+        let name: String = row.get(1)?;
+        let fetched_at: String = row.get(2)?;
+        let resource: Resource = name.parse()?;
+        let body = raw::unpack(&row.get::<_, Vec<u8>>(3)?)?;
+        let parsed = parse::parse(&resource, &body);
+        let version = parsed_by(parsed.is_ok());
+        match parsed {
+            Ok(p) => {
+                derive::write(conn, &resource, &p, &fetched_at, raw_id)?;
+                report.replayed += 1;
+            }
+            Err(e) => report.failed.push((name.clone(), e.to_string())),
+        }
+        conn.prepare_cached("UPDATE resource_state SET parsed_by = ?2 WHERE resource = ?1 AND raw_id = ?3")?
+            .execute((&name, version, raw_id))?;
+    }
+    Ok(report)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +104,8 @@ impl Store {
              PRAGMA foreign_keys = ON;
              PRAGMA busy_timeout = 5000;",
         )?;
+        // 画面と収集が別の接続で書く。読んでから書くと busy_timeout が効かずに失敗するので、最初に書き込み権を取る
+        conn.set_transaction_behavior(TransactionBehavior::Immediate);
         migrate::run(&mut conn)?;
         Ok(Self { conn })
     }
@@ -123,33 +159,7 @@ impl Store {
     /// 派生の表をすべて消し、原本から作り直す。お気に入りとメモには触れない
     pub fn rebuild(&mut self) -> Result<Rebuilt, StoreError> {
         let tx = self.conn.transaction()?;
-        derive::clear(&tx)?;
-        let mut report = Rebuilt::default();
-        {
-            let mut stmt =
-                tx.prepare("SELECT raw_id, resource, fetched_at, body_z FROM raw_responses ORDER BY raw_id")?;
-            let mut rows = stmt.query([])?;
-            while let Some(row) = rows.next()? {
-                let raw_id: i64 = row.get(0)?;
-                let name: String = row.get(1)?;
-                let fetched_at: String = row.get(2)?;
-                let resource: Resource = name.parse()?;
-                let body = raw::unpack(&row.get::<_, Vec<u8>>(3)?)?;
-                let parsed = parse::parse(&resource, &body);
-                let version = parsed_by(parsed.is_ok());
-                match parsed {
-                    Ok(p) => {
-                        derive::write(&tx, &resource, &p, &fetched_at, raw_id)?;
-                        report.replayed += 1;
-                    }
-                    Err(e) => report.failed.push((name.clone(), e.to_string())),
-                }
-                tx.execute(
-                    "UPDATE resource_state SET parsed_by = ?2 WHERE resource = ?1 AND raw_id = ?3",
-                    (&name, version, raw_id),
-                )?;
-            }
-        }
+        let report = replay(&tx)?;
         tx.commit()?;
         Ok(report)
     }

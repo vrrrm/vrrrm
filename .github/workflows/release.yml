@@ -1,0 +1,35 @@
+name: Release
+
+# v1.2.3 の形のタグを付けると、下書きのリリースを作る。中身を確かめてから、手で公開する
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal
+      # 配るものには、ほかのジョブが書いたキャッシュを混ぜない
+      - run: npm ci
+      - run: npm test
+      - run: cargo test --workspace --locked
+      - run: npm run release
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      - run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --generate-notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

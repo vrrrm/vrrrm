@@ -60,6 +60,37 @@ pub(crate) fn parse_today(body: &Value) -> Result<Vec<MeetingDays>, ParseError> 
         .collect()
 }
 
+/// 「本日の開催」にだけ付いてくる、開催中のレースと中継の時刻
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveInfo {
+    pub place_code: i64,
+    pub race_no: Option<i64>,
+    pub race_name: Option<String>,
+    pub distance_m: Option<i64>,
+    pub race_start_time: Option<String>,
+    pub live_start_time: Option<String>,
+    pub live_end_time: Option<String>,
+}
+
+/// 本日の開催の応答から、中継の時刻などを読む。表には残さないので、読めない項目は飛ばす
+pub fn live_info(body: &Value) -> Vec<LiveInfo> {
+    let list = body.get("today").and_then(Value::as_array);
+    list.into_iter()
+        .flatten()
+        .filter_map(|v| {
+            Some(LiveInfo {
+                place_code: int(v, "placeCode")?,
+                race_no: int(v, "nowRaceNo").filter(|n| *n > 0),
+                race_name: text(v, "raceName"),
+                distance_m: int(v, "distance"),
+                race_start_time: text(v, "raceStartTime"),
+                live_start_time: text(v, "liveStartTime"),
+                live_end_time: text(v, "liveEndTime"),
+            })
+        })
+        .collect()
+}
+
 pub(crate) fn parse_recent(body: &Value) -> Result<Vec<MeetingDays>, ParseError> {
     let list = body.as_array().ok_or(ParseError::Missing("開催の一覧"))?;
     list.iter()

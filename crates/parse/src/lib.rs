@@ -20,12 +20,12 @@ pub use predictions::strip_predictions;
 pub use program::{Entry, PastRun, Program};
 pub use race_result::{LapPosition, Payout, RaceResult, ResultRow};
 pub use resource::{RaceKey, Resource};
-pub use schedule::{Meeting, MeetingDays, RaceDay};
+pub use schedule::{LiveInfo, Meeting, MeetingDays, RaceDay, live_info};
 
 use serde_json::Value;
 
 /// 解析の仕方を変えたら上げる。上がると、保存済みの原本から表を作り直す。
-pub const PARSER_VERSION: i64 = 1;
+pub const PARSER_VERSION: i64 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {

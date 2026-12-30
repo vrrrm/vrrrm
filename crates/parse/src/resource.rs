@@ -28,6 +28,16 @@ impl RaceKey {
             + i64::from(self.date.day());
         ymd * 1000 + i64::from(self.place) * 100 + i64::from(self.race_no)
     }
+
+    /// `id` の逆
+    pub fn from_id(id: i64) -> Result<Self, ParseError> {
+        let bad = || ParseError::Invalid("race_id", id.to_string());
+        let ymd = id / 1000;
+        let part = |n: i64| i8::try_from(n % 100).map_err(|_| bad());
+        let year = i16::try_from(ymd / 10_000).map_err(|_| bad())?;
+        let date = Date::new(year, part(ymd / 100)?, part(ymd)?).map_err(|_| bad())?;
+        Self::new(id / 100 % 10, date, id % 100)
+    }
 }
 
 impl fmt::Display for RaceKey {
@@ -112,6 +122,17 @@ mod tests {
     fn race_id_is_readable() {
         assert_eq!(RaceKey::new(3, date(2026, 12, 26), 1).unwrap().id(), 20261226301);
         assert_eq!(RaceKey::new(6, date(2026, 1, 2), 12).unwrap().id(), 20260102612);
+    }
+
+    #[test]
+    fn race_id_can_be_read_back() {
+        for key in [RaceKey::new(3, date(2026, 12, 26), 1), RaceKey::new(6, date(2026, 1, 2), 12)] {
+            let key = key.unwrap();
+            assert_eq!(RaceKey::from_id(key.id()), Ok(key));
+        }
+        for id in [0, -1, 20261301301, 20261226001, 20261226300, i64::MAX] {
+            assert!(RaceKey::from_id(id).is_err(), "{id}");
+        }
     }
 
     #[test]

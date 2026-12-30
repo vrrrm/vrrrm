@@ -1,5 +1,5 @@
 use crate::ParseError;
-use crate::scalar::to_real;
+use crate::scalar::{int, to_real};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -78,6 +78,8 @@ pub struct Odds {
     pub win: Vec<WinOdds>,
     /// 賭式ごとに人気順。票のない買い目は最後
     pub combos: Vec<ComboOdds>,
+    /// 賭式ごとの売れた票数
+    pub sales: Vec<(BetType, i64)>,
 }
 
 pub(crate) fn parse(body: &Value) -> Result<Odds, ParseError> {
@@ -105,7 +107,9 @@ pub(crate) fn parse(body: &Value) -> Result<Odds, ParseError> {
             _ => (row.place_min, row.place_max) = (c.low, c.high),
         }
     }
-    Ok(Odds { win: win.into_values().collect(), combos })
+    let sold = |b: BetType| Some((b, int(body.get("salesInfo")?.get(b.code())?, "salesCount")?));
+    let sales = BetType::ALL.into_iter().filter_map(sold).collect();
+    Ok(Odds { win: win.into_values().collect(), combos, sales })
 }
 
 fn list_key(bet_type: BetType) -> String {
@@ -125,6 +129,10 @@ fn sold(v: Option<&Value>) -> Option<f64> {
 fn collect(bet_type: BetType, node: &Value, path: &mut Vec<i64>, out: &mut BTreeMap<Vec<i64>, ComboOdds>) {
     let (low, high) = match node {
         Value::Object(map) if map.contains_key("min") || map.contains_key("max") => {
+            // 欠車を含む組は、ほかの賭式と同じく null になる。買えないので、票がない 0.0 と違って残さない
+            if map.values().all(Value::is_null) {
+                return;
+            }
             (sold(map.get("min")), sold(map.get("max")))
         }
         Value::Object(map) => {
@@ -169,6 +177,21 @@ mod tests {
         let odds = parse(&body).unwrap();
         let order: Vec<_> = odds.combos.iter().map(|c| (c.cars[0], c.low)).collect();
         assert_eq!(order, [(3, Some(1.4)), (2, Some(5.1)), (1, None)]);
+    }
+
+    /// 3号車が欠車のとき。形は実際の応答と同じで、値は架空
+    #[test]
+    fn bets_on_an_absent_rider_are_left_out() {
+        let body = json!({
+            "tnsOddsList": {"1": "12.5", "3": null},
+            "fnsOddsList": {"1": {"max": "0.0", "min": "0.0"}, "3": {"max": null, "min": null}},
+            "rfwOddsList": {"1": {"2": "0.0", "3": null}},
+            "widOddsList": {"1": {"2": {"max": "3.1", "min": "2.5"}, "3": {"max": null, "min": null}}}
+        });
+        let odds = parse(&body).unwrap();
+        let cars: Vec<_> = odds.combos.iter().map(|c| c.cars.as_slice()).collect();
+        assert_eq!(cars, [&[1][..], &[1], &[1, 2], &[1, 2]]);
+        assert_eq!(odds.win.iter().map(|w| w.car_no).collect::<Vec<_>>(), [1]);
     }
 
     #[test]

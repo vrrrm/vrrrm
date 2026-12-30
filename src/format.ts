@@ -1,0 +1,101 @@
+export const PLACES: readonly (readonly [number, string])[] = [
+  [2, "川口"],
+  [3, "伊勢崎"],
+  [4, "浜松"],
+  [5, "飯塚"],
+  [6, "山陽"],
+];
+
+export const BETS: readonly (readonly [string, string])[] = [
+  ["tns", "単勝"],
+  ["fns", "複勝"],
+  ["rtw", "2連単"],
+  ["rfw", "2連複"],
+  ["rt3", "3連単"],
+  ["rf3", "3連複"],
+  ["wid", "ワイド"],
+];
+
+const KINDS: Record<string, string> = { info: "レース情報", program: "出走表", result: "結果", odds: "オッズ" };
+const TRACKS: Record<number, string> = { 0: "良", 1: "湿", 2: "風", 4: "荒", 5: "斑" };
+const WEEK = "日月火水木金土";
+
+export const placeName = (code: number | null) =>
+  code === null ? "" : (PLACES.find(([c]) => c === code)?.[1] ?? `場${code}`);
+
+export const betName = (code: string) => BETS.find(([c]) => c === code)?.[1] ?? code;
+
+/** "架空　　一郎" のように空白の数がまちまちなので、1つにそろえる */
+export const personName = (name: string) => name.trim().replace(/\s+/g, " ");
+
+/** 公式の応答には「浜　松」のように、字の間を空けた場の名前がある */
+export const tightName = (name: string) => name.replace(/\s+/g, "");
+
+/**
+ * 開催名から、場と日付で分かる部分を除いて短くする。
+ * "令和８年度架空市営　普通開催　１２／２４～" を "普通開催" にする
+ */
+export function meetingName(title: string): string {
+  const narrow = title.replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  const short = narrow
+    .replace(/^令和(\d+|元)年度(\S*市営\s+)?/, "")
+    .replace(/\s+\d+[／/]\d+[～〜~]$/, "")
+    .trim();
+  return short || title;
+}
+
+/** 1/1000 秒の整数を秒にする。走破タイムは3桁、試走と ST は2桁 */
+export const seconds = (ms: number | null, digits: 2 | 3) => (ms === null ? "" : (ms / 1000).toFixed(digits));
+
+export const rate = (count: number, total: number) =>
+  total > 0 ? `${((count / total) * 100).toFixed(1)}%` : "-";
+
+/** "2026-12-26" を "12/26(土)" にする */
+export function dayLabel(date: string, withYear = false): string {
+  const [y = 0, m = 1, d = 1] = date.split("-").map(Number);
+  const label = `${m}/${d}(${WEEK[new Date(y, m - 1, d).getDay()]})`;
+  return withYear ? `${y}/${label}` : label;
+}
+
+/** "2026-12-30T01:31:51" を "12/30 01:31" にする */
+export function timeLabel(stamp: string): string {
+  const [date = "", time = ""] = stamp.split("T");
+  const [, m, d] = date.split("-").map(Number);
+  return `${m}/${d} ${time.slice(0, 5)}`;
+}
+
+/** 公式の表示と同じく、1000 倍以上は小数を出さない */
+export const oddsLabel = (odds: number) => (odds >= 1000 ? String(odds) : odds.toFixed(1));
+
+export const oddsRange = (low: number | null, high: number | null) => {
+  if (low === null || high === null) return "票なし";
+  return low === high ? oddsLabel(low) : `${oddsLabel(low)} - ${oddsLabel(high)}`;
+};
+
+/** 着順どおりに当てる賭式だけ矢印でつなぐ */
+export const comboLabel = (bet: string, cars: readonly (number | string)[]) =>
+  cars.join(bet === "rtw" || bet === "rt3" ? " → " : " - ");
+
+/** 周回の順位の見出し。最後はゴール線の通過順 */
+export const lapLabel = (index: number, count: number) => (index === count - 1 ? "ゴール" : `${index + 1}周目`);
+
+/** 走路状態のコード。意味を確かめられたものだけを出す(3 はまだ見ていない) */
+export const trackLabel = (code: number | null) =>
+  code === null ? "" : (TRACKS[code] ?? "");
+
+/** 着順の欄。着がなければ、事故や欠車の名前 */
+export const finishLabel = (order: number | null, accident: string | null) =>
+  order !== null ? String(order) : (accident ?? "着なし");
+
+/** 収集の依頼(例: result/3/2026-12-26/1)を読める言葉にする */
+export function jobLabel(job: string): string {
+  const [kind = "", place = "", date = "", raceNo] = job.split("/");
+  if (job === "today" || job === "hold/today") return "本日の開催";
+  if (job === "players") return "選手の一覧";
+  if (kind === "hold") return `${placeName(Number(date))}の最近の開催の一覧`;
+  if (kind === "recent") return `${placeName(Number(place))}の最近の開催`;
+  if (kind === "profile") return `選手 ${place} のプロフィール`;
+  if (kind === "day") return `${placeName(Number(place))} ${date}`;
+  if (raceNo) return `${placeName(Number(place))} ${date} ${raceNo}R ${KINDS[kind] ?? kind}`;
+  return job;
+}

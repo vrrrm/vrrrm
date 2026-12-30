@@ -22,6 +22,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm test
       - run: npm run build
       - run: npm audit --audit-level=high
 
@@ -38,8 +39,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal --component clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo clippy -p parse -p store --all-targets --locked -- -D warnings
-      - run: cargo test -p parse -p store --locked
+      - run: cargo clippy -p parse -p store -p collector --all-targets --locked -- -D warnings
+      - run: cargo test -p parse -p store -p collector --locked
+      # 画面の型は cargo test が書き出す。コミットし忘れていないか
+      - run: git diff --exit-code -- src/generated
 
   app:
     # 使うのは Windows なので、アプリ本体は Windows でビルドを確かめる
@@ -54,4 +57,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: npm ci
       - run: npm run build
-      - run: cargo clippy -p app --locked -- -D warnings
+      - run: cargo clippy -p app --all-targets --locked -- -D warnings
+      - run: cargo test -p app -p collector --locked
+      - run: git diff --exit-code -- src/generated

@@ -1,0 +1,78 @@
+//! 保存したデータを画面に出す命令。サイトには何も送らない。
+
+use crate::state::{Answer, AppState};
+use jiff::civil::Date;
+use store::{
+    DayDetail, DayPage, PlayerDetail, PlayerPage, RaceDetail, RaceKey, SearchPage, SearchQuery, TodayView,
+};
+use tauri::State;
+
+/// 選手の一覧に一度に出す人数。公式の一覧は 424 人だった(2026-12-30)
+const PLAYERS: usize = 1000;
+
+fn read_date(date: &str) -> Answer<Date> {
+    date.parse().map_err(|_| format!("日付が正しくありません: {date}"))
+}
+
+pub fn race_key(place: i64, date: &str, race_no: i64) -> Answer<RaceKey> {
+    RaceKey::new(place, read_date(date)?, race_no).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn today(state: State<'_, AppState>) -> Answer<TodayView> {
+    state.with_store(|s| s.today(store::jst_now().date()))
+}
+
+#[tauri::command(async)]
+pub fn days(state: State<'_, AppState>, place: Option<i64>, limit: usize) -> Answer<DayPage> {
+    state.with_store(|s| s.days(place, limit))
+}
+
+#[tauri::command(async)]
+pub fn day(state: State<'_, AppState>, place: i64, date: String) -> Answer<Option<DayDetail>> {
+    let date = read_date(&date)?;
+    state.with_store(|s| s.day(place, date))
+}
+
+#[tauri::command(async)]
+pub fn race(
+    state: State<'_, AppState>,
+    place: i64,
+    date: String,
+    race_no: i64,
+) -> Answer<Option<RaceDetail>> {
+    let key = race_key(place, &date, race_no)?;
+    state.with_store(|s| s.race(&key))
+}
+
+#[tauri::command(async)]
+pub fn set_memo(
+    state: State<'_, AppState>,
+    place: i64,
+    date: String,
+    race_no: i64,
+    memo: String,
+) -> Answer<()> {
+    let key = race_key(place, &date, race_no)?;
+    state.with_store(|s| s.set_memo(&key, &memo, store::jst_now()))
+}
+
+#[tauri::command(async)]
+pub fn players(state: State<'_, AppState>, query: String, favorites: bool) -> Answer<PlayerPage> {
+    state.with_store(|s| s.players(&query, favorites, PLAYERS))
+}
+
+#[tauri::command(async)]
+pub fn player(state: State<'_, AppState>, code: String) -> Answer<Option<PlayerDetail>> {
+    state.with_store(|s| s.player(&code))
+}
+
+#[tauri::command(async)]
+pub fn set_favorite(state: State<'_, AppState>, code: String, on: bool) -> Answer<()> {
+    state.with_store(|s| s.set_favorite(&code, on, store::jst_now()))
+}
+
+#[tauri::command(async)]
+pub fn search(state: State<'_, AppState>, query: SearchQuery) -> Answer<SearchPage> {
+    state.with_store(|s| s.search(&query))
+}

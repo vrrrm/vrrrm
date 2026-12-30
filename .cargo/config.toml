@@ -1,0 +1,4 @@
+# 画面で使う TypeScript の型を、cargo test のときに Rust の型から書き出す場所
+[env]
+TS_RS_EXPORT_DIR = { value = "src/generated", relative = true }
+TS_RS_LARGE_INT = "number"

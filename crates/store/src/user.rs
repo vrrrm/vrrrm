@@ -49,19 +49,30 @@ impl Store {
 
     /// 公式の予想とコメントを保存するか。初期値は保存しない
     pub fn keeps_predictions(&self) -> Result<bool, StoreError> {
-        let value: Option<String> = self
-            .conn
-            .query_row("SELECT value FROM settings WHERE key = ?1", [KEEP_PREDICTIONS], |r| r.get(0))
-            .optional()?;
-        Ok(value.as_deref() == Some("1"))
+        Ok(self.setting(KEEP_PREDICTIONS)?.as_deref() == Some("1"))
     }
 
     pub fn set_keeps_predictions(&self, keep: bool) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            (KEEP_PREDICTIONS, if keep { "1" } else { "0" }),
-        )?;
+        self.set_setting(KEEP_PREDICTIONS, Some(if keep { "1" } else { "0" }))
+    }
+
+    pub(crate) fn setting(&self, key: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?)
+    }
+
+    /// `None` なら消す
+    pub(crate) fn set_setting(&self, key: &str, value: Option<&str>) -> Result<(), StoreError> {
+        match value {
+            Some(value) => self.conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )?,
+            None => self.conn.execute("DELETE FROM settings WHERE key = ?1", [key])?,
+        };
         Ok(())
     }
 }

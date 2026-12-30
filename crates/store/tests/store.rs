@@ -237,9 +237,37 @@ fn empty_answers_are_retried_daily_for_a_week() {
     assert!(store.should_fetch(&resource, on_race_day(9, 11)).unwrap(), "当日はまだ出ていないだけ");
     store.mark_empty(&resource, day(1, 9)).unwrap();
     assert!(!store.should_fetch(&resource, day(1, 23)).unwrap(), "翌日以降は1日1回");
-    assert!(store.should_fetch(&resource, day(2, 0)).unwrap());
+    assert!(store.should_fetch(&resource, day(2, 1)).unwrap());
     store.mark_empty(&resource, day(8, 9)).unwrap();
     assert!(!store.should_fetch(&resource, day(30, 9)).unwrap(), "1週間を過ぎたらあきらめる");
+}
+
+/// ミッドナイト開催の最終レースは、日付が変わるころに終わる
+#[test]
+fn midnight_races_are_not_final_until_one_o_clock() {
+    let mut store = Store::open_in_memory().unwrap();
+    let key = fixtures::key(1);
+    let mut info = fixtures::info(&key);
+    info["raceStartTime"] = json!("23:57");
+    store.ingest(&Resource::Info(key), &info, on_race_day(20, 0)).unwrap();
+    let after = |hour, minute| date(2026, 12, 27).at(hour, minute, 0, 0);
+    let fetch = |s: &Store, r: &Resource, t| s.should_fetch(r, t).unwrap();
+
+    let result = Resource::Result(key);
+    assert!(!fetch(&store, &result, after(0, 1)), "日付が変わっても、まだ走っている");
+    assert!(fetch(&store, &result, after(0, 3)));
+    store.mark_empty(&result, after(0, 3)).unwrap();
+    assert!(!fetch(&store, &result, after(0, 12)));
+    assert!(fetch(&store, &result, after(0, 14)), "当日と同じく、10分あけて確かめる");
+
+    let odds = Resource::Odds(key);
+    store.ingest(&odds, &fixtures::odds(), after(0, 14)).unwrap();
+    store.mark_empty(&result, after(0, 14)).unwrap();
+    for r in [&result, &odds] {
+        assert!(fetch(&store, r, after(9, 0)), "0時台に取った {r} を、確定とみなさない");
+    }
+    store.ingest(&odds, &fixtures::odds(), after(1, 0)).unwrap();
+    assert!(!fetch(&store, &odds, after(9, 0)));
 }
 
 #[test]
@@ -249,6 +277,23 @@ fn an_empty_answer_does_not_undo_saved_data() {
     store.ingest(&resource, &fixtures::odds(), later()).unwrap();
     store.mark_empty(&resource, date(2027, 2, 1).at(9, 0, 0, 0)).unwrap();
     assert!(!store.should_fetch(&resource, date(2027, 2, 2).at(9, 0, 0, 0)).unwrap());
+    assert!(store.latest_raw(&resource).unwrap().is_some());
+}
+
+/// 当日に取ったきりのオッズは、1か月後には取り直せない。毎回聞きに行かないようにする
+#[test]
+fn provisional_data_becomes_final_when_it_can_no_longer_be_fetched() {
+    let mut store = Store::open_in_memory().unwrap();
+    let resource = Resource::Odds(fixtures::key(1));
+    store.ingest(&resource, &fixtures::odds(), on_race_day(12, 0)).unwrap();
+    let after = |d: i8, hour| date(2026, 12, 26).saturating_add(jiff::Span::new().days(d)).at(hour, 0, 0, 0);
+
+    assert!(store.should_fetch(&resource, after(2, 9)).unwrap());
+    store.mark_empty(&resource, after(2, 9)).unwrap();
+    assert!(!store.should_fetch(&resource, after(2, 20)).unwrap(), "確かめるのは1日1回");
+    assert!(store.should_fetch(&resource, after(40, 9)).unwrap());
+    store.mark_empty(&resource, after(40, 9)).unwrap();
+    assert!(!store.should_fetch(&resource, after(41, 9)).unwrap());
     assert!(store.latest_raw(&resource).unwrap().is_some());
 }
 
@@ -267,6 +312,35 @@ fn stats_use_past_runs_without_double_counting() {
     store.ingest(&Resource::Result(past), &fixtures::result(&past), later()).unwrap();
     let both = store.player_stats("0004").unwrap();
     assert_eq!((both.runs, both.first), (3, 2));
+}
+
+/// 形は実際の応答と同じで、値は架空
+#[test]
+fn runs_without_a_race_are_not_counted() {
+    let mut store = Store::open_in_memory().unwrap();
+    let key = fixtures::key(11);
+    let mut program = fixtures::program(&key);
+    let run = |day: &str, order: &str, accident: Option<&str>, trial: &str, st: Option<&str>| {
+        json!({"raceDate": day, "placeCode": 3, "raceNo": 10, "order": order, "accidentName": accident,
+            "raceTime": "0.000", "trialTime": trial, "stTime": st})
+    };
+    program["latest3List"]["0004"] = json!([
+        run("2026-12-25", "0", None, "3.40", Some("0.15")), // 不成立
+        run("2026-12-24", "9", Some("欠責"), "0.00", None), // 欠車
+        run("2026-12-23", "9", Some("反妨"), "3.50", Some("0.20")), // 走ったうえでの失格
+    ]);
+    program["latest5WetTrackList"] = json!({});
+    store.ingest(&Resource::Program(key), &program, later()).unwrap();
+    let mut result = fixtures::result(&key);
+    let absent =
+        result["raceResult"].as_array().unwrap().iter().position(|r| r["playerCode"] == "0004").unwrap();
+    fixtures::add_accident(&mut result, absent);
+    result["raceResult"][absent]["accidentName"] = json!("欠責");
+    result["raceResult"][absent]["st"] = json!(null);
+    store.ingest(&Resource::Result(key), &result, later()).unwrap();
+
+    let stats = store.player_stats("0004").unwrap();
+    assert_eq!((stats.runs, stats.accidents, stats.avg_st_ms), (1, 1, Some(200.0)));
 }
 
 #[test]
