@@ -1,10 +1,6 @@
 # vrrrm
 
-オートレースのデータを自分の PC に集めて見る、趣味のデスクトップアプリです。開発中です。収集と、開催・レース・選手・検索の画面、周回の順位とオッズの推移のグラフ、旧アプリからの取り込み、アプリの更新が動きます。
-
-- 収益化しません。集めたデータも配りません。
-- 公式サイトへのアクセスは、2秒以上の間隔、1日 2,000 件までです。断られたら止まり、勝手に巡回しません。
-- 設計の理由と進め方は [docs/design.md](docs/design.md) にあります。
+オートレースのデータを自分の PC に集めて見る、趣味のデスクトップアプリです。開発中です。収集と、開催・レース・選手・検索の画面、周回の順位とオッズの推移のグラフ、アプリの更新が動きます。
 
 ## 構成
 
@@ -34,21 +30,6 @@ npm test
 npm run build
 ```
 
-## 配布
-
-```powershell
-npm run release
-```
-
-署名したインストーラと、更新の案内 `latest.json` を `release/` に作ります。どこにも送りません。アプリの名前・ID・更新の配信元が仮の間は、理由を出して止まります。
-
-1. `Cargo.toml` の `[workspace.package]` の版を上げ、`cargo update --workspace` で `Cargo.lock` に反映します。`package.json` は `npm version 1.2.3 --no-git-tag-version` で同じ番号にします。
-2. `v1.2.3` の形のタグを付けると、GitHub Actions が下書きのリリースを作ります。中身を確かめてから公開します。
-
-署名の秘密鍵は `~/.tauri/autorace-next.key` に置きます。GitHub Actions では、その中身を Secrets の `TAURI_SIGNING_PRIVATE_KEY` に入れます。なくすと、配ったアプリを更新できなくなるので、別の場所にも控えてください。
-
-アプリは開いたときに、更新の配信元へ新しい版があるかを一度だけ確かめます。
-
 ## 実際のデータの扱い
 
 公式サイトの応答はリポジトリに入れません。テストは架空の選手名で作ったデータ(`crates/parse/src/fixtures.rs`)を使います。手元の応答で確かめたいときは `local-samples/responses.json` に `{"result/3/2026-12-26/1": {…}}` の形で置き、次を実行します。このフォルダは Git の対象外です。
@@ -57,6 +38,13 @@ npm run release
 cargo test -p store -- --ignored --nocapture
 ```
 
+## 方針
+
+- 収益化しません。集めたデータも配りません。
+- 公式サイトへのアクセスは、2秒以上の間隔、1日 2,000 件までです。断られたら止まり、勝手に巡回しません。
+- インストールした版は、開いたときに、新しい版があるかを GitHub で一度だけ確かめます。
+- 設計の理由と進め方は [docs/design.md](docs/design.md) にあります。
+
 ## ライセンス
 
-[MIT](LICENSE)。一部は [nobrakeeeeeeee](https://github.com/nobrakeeeeeeee/nobrakeeeeeeee) を元にしています。
+[MIT](LICENSE)

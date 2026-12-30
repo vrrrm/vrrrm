@@ -168,7 +168,14 @@
 
 配布物は `npm run release` で作る。名前や配信元が仮のとき、版の番号がそろっていないとき、署名がアプリの公開鍵と合わないときは止まる。更新の配信元は `plugins.updater.endpoints` の1か所だけに書き、ファイルの URL もそこから作る。ファイル名は英数字にする(GitHub が空白や日本語を変えてしまうため)。
 
-秘密鍵は `~/.tauri/autorace-next.key` に置き、リポジトリに入れない。**なくすと、配ったアプリを二度と更新できない。** 漏れると、偽の更新を作られる。
+出す手順:
+
+1. `Cargo.toml` の `[workspace.package]` の版を上げ、`cargo update --workspace` で `Cargo.lock` に反映する。`package.json` は `npm version 1.2.3 --no-git-tag-version` で同じ番号にする。
+2. `v1.2.3` の形のタグを付けると、GitHub Actions が下書きのリリースを作る。中身を確かめてから公開する。
+
+手元で `npm run release` を実行したときは、インストーラと `latest.json` を `release/` に作るだけで、どこにも送らない。
+
+秘密鍵は `~/.tauri/autorace-next.key` に置き、リポジトリに入れない。GitHub Actions では、その中身を Secrets の `TAURI_SIGNING_PRIVATE_KEY` に入れる。別の場所にも控えておく。**なくすと、配ったアプリを二度と更新できない。** 漏れると、偽の更新を作られる。
 
 アプリ名とアプリ ID は、配った後に変えると別のアプリになる。署名鍵と配信元は、前の鍵で署名した版を前の配信元に出してからなら替えられる。
 
