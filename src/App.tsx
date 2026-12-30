@@ -53,7 +53,7 @@ export default function App() {
     <SharedProvider>
       <LinksContext value={links}>
         <header>
-          <h1>Autorace Next(仮)</h1>
+          <h1>vrrrm</h1>
           <nav>
             {TABS.map(([key, label]) => (
               <button

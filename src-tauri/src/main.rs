@@ -11,7 +11,7 @@ use std::{error::Error, path::PathBuf};
 use tauri::Manager;
 
 /// サイトに名乗る名前。ブラウザのふりはしない
-const USER_AGENT: &str = concat!("autorace-next/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("vrrrm/", env!("CARGO_PKG_VERSION"));
 
 fn database_path(app: &tauri::App) -> Result<PathBuf, Box<dyn Error>> {
     // 開発中に普段のデータと分けるため、環境変数で場所を変えられる

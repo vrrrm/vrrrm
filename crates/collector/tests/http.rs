@@ -37,7 +37,7 @@ fn serve(replies: Vec<&'static str>) -> (String, Receiver<String>) {
 const PAGE: Request = Request { path: "/race_info/", body: None };
 
 fn send(base: &str, request: &Request, session: Option<&Session>) -> Result<Response, String> {
-    Http::new(base, "autorace-next/0.1.0").send(request, session)
+    Http::new(base, "vrrrm/0.1.0").send(request, session)
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn the_app_gives_its_own_name() {
     assert_eq!((r.status, r.text.as_str(), r.set_cookies.len()), (200, "ok", 2));
     let text = seen.recv().unwrap().to_lowercase();
     assert!(text.starts_with("get /race_info/ http/1.1\r\n"), "{text}");
-    assert!(text.contains("user-agent: autorace-next/0.1.0\r\n"), "{text}");
+    assert!(text.contains("user-agent: vrrrm/0.1.0\r\n"), "{text}");
     assert!(!text.contains("mozilla") && !text.contains("cookie:"), "{text}");
 }
 
@@ -116,7 +116,7 @@ fn a_reused_connection_is_not_retried_either() {
             }
         }
     });
-    let mut http = Http::new(&base, "autorace-next/0.1.0");
+    let mut http = Http::new(&base, "vrrrm/0.1.0");
     assert_eq!(http.send(&PAGE, None).unwrap().text, "ok");
     assert!(http.send(&PAGE, None).is_err());
     std::thread::sleep(Duration::from_millis(300));
