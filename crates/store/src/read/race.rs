@@ -151,8 +151,6 @@ pub struct RaceDetail {
     pub at_start: Weather,
     pub entries: Vec<EntryRow>,
     pub results: Vec<ResultView>,
-    /// 旧アプリから取り込んだ結果か。周回の順位がなく、選手が抜けていることもある
-    pub imported: bool,
     /// ゴールの順。周回の順位がなければ空
     pub laps: Vec<LapLine>,
     pub payouts: Vec<PayoutRow>,
@@ -193,7 +191,6 @@ impl Store {
                     at_start: weather(9)?,
                     entries: Vec::new(),
                     results: Vec::new(),
-                    imported: false,
                     laps: Vec::new(),
                     payouts: Vec::new(),
                     odds: None,
@@ -205,13 +202,6 @@ impl Store {
         let Some(mut detail) = detail else { return Ok(None) };
         detail.entries = self.entries(race)?;
         detail.results = self.results(race)?;
-        detail.imported = self
-            .conn
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM resource_state s JOIN raw_responses r USING (raw_id)
-                                 WHERE s.resource = ?1 AND r.imported = 1)",
-            )?
-            .query_row([Resource::Result(*race).to_string()], |r| r.get(0))?;
         detail.laps = self.laps(race)?;
         detail.payouts = self.payouts(race)?;
         detail.odds = self.odds(race)?;

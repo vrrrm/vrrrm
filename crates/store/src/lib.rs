@@ -3,7 +3,6 @@
 mod clock;
 mod derive;
 mod error;
-mod legacy;
 mod migrate;
 mod policy;
 mod queue;
@@ -13,7 +12,6 @@ mod user;
 
 pub use clock::jst_now;
 pub use error::StoreError;
-pub use legacy::{Imported, Legacy, LegacySummary};
 pub use parse::{RaceKey, Resource};
 pub use queue::{Job, Priority, QueueCounts, Task};
 pub use read::*;
@@ -31,35 +29,6 @@ pub struct Store {
 /// 読めなかったときは負にする。版が同じうちは、作り直しても結果が変わらないため
 fn parsed_by(ok: bool) -> i64 {
     if ok { PARSER_VERSION } else { -PARSER_VERSION }
-}
-
-/// 派生の表を、原本を取得した順に読み直して作る
-fn replay(conn: &Connection) -> Result<Rebuilt, StoreError> {
-    derive::clear(conn)?;
-    let mut report = Rebuilt::default();
-    let mut stmt = conn.prepare(
-        "SELECT raw_id, resource, fetched_at, body_z FROM raw_responses ORDER BY fetched_at, raw_id",
-    )?;
-    let mut rows = stmt.query([])?;
-    while let Some(row) = rows.next()? {
-        let raw_id: i64 = row.get(0)?;
-        let name: String = row.get(1)?;
-        let fetched_at: String = row.get(2)?;
-        let resource: Resource = name.parse()?;
-        let body = raw::unpack(&row.get::<_, Vec<u8>>(3)?)?;
-        let parsed = parse::parse(&resource, &body);
-        let version = parsed_by(parsed.is_ok());
-        match parsed {
-            Ok(p) => {
-                derive::write(conn, &resource, &p, &fetched_at, raw_id)?;
-                report.replayed += 1;
-            }
-            Err(e) => report.failed.push((name.clone(), e.to_string())),
-        }
-        conn.prepare_cached("UPDATE resource_state SET parsed_by = ?2 WHERE resource = ?1 AND raw_id = ?3")?
-            .execute((&name, version, raw_id))?;
-    }
-    Ok(report)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,7 +128,33 @@ impl Store {
     /// 派生の表をすべて消し、原本から作り直す。お気に入りとメモには触れない
     pub fn rebuild(&mut self) -> Result<Rebuilt, StoreError> {
         let tx = self.conn.transaction()?;
-        let report = replay(&tx)?;
+        derive::clear(&tx)?;
+        let mut report = Rebuilt::default();
+        {
+            let mut stmt =
+                tx.prepare("SELECT raw_id, resource, fetched_at, body_z FROM raw_responses ORDER BY raw_id")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let raw_id: i64 = row.get(0)?;
+                let name: String = row.get(1)?;
+                let fetched_at: String = row.get(2)?;
+                let resource: Resource = name.parse()?;
+                let body = raw::unpack(&row.get::<_, Vec<u8>>(3)?)?;
+                let parsed = parse::parse(&resource, &body);
+                let version = parsed_by(parsed.is_ok());
+                match parsed {
+                    Ok(p) => {
+                        derive::write(&tx, &resource, &p, &fetched_at, raw_id)?;
+                        report.replayed += 1;
+                    }
+                    Err(e) => report.failed.push((name.clone(), e.to_string())),
+                }
+                tx.prepare_cached(
+                    "UPDATE resource_state SET parsed_by = ?2 WHERE resource = ?1 AND raw_id = ?3",
+                )?
+                .execute((&name, version, raw_id))?;
+            }
+        }
         tx.commit()?;
         Ok(report)
     }

@@ -10,8 +10,4 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("このデータベースは新しい版のアプリで作られています(版 {found}、対応は {supported} まで)")]
     TooNew { found: i64, supported: i64 },
-    #[error("ファイルがありません: {0}")]
-    NoFile(String),
-    #[error("旧アプリのデータではありません: {0}")]
-    NotLegacy(String),
 }

@@ -3,8 +3,6 @@ import type { AppInfo, CollectorStatus, Overview } from "./generated/app";
 import type {
   DayDetail,
   DayPage,
-  Imported,
-  LegacySummary,
   PlayerDetail,
   PlayerPage,
   RaceDetail,
@@ -47,11 +45,6 @@ export const api = {
   pause: () => invoke<void>("collector_pause"),
   resume: () => invoke<void>("collector_resume"),
   clear: () => invoke<void>("collector_clear"),
-
-  // 旧アプリのデータ。旧アプリの DB は読むだけで、サイトにも送らない
-  legacyPath: () => invoke<string>("legacy_path"),
-  legacySummary: (path: string) => invoke<LegacySummary>("legacy_summary", { path }),
-  legacyImport: (path: string, withRaces: boolean) => invoke<Imported>("legacy_import", { path, withRaces }),
 
   // アプリの更新。オートレースのサイトではなく、アプリの配信元につなぐ
   appInfo: () => invoke<AppInfo>("app_info"),

@@ -3,7 +3,6 @@ import { api, type PanelState } from "../api";
 import { ErrorText, FetchButton } from "../components";
 import { jobLabel, PLACES } from "../format";
 import { useQuery, useShared } from "../hooks";
-import ImportOld from "./ImportOld";
 
 export const STATES: Record<PanelState, string> = {
   idle: "待機中",
@@ -13,12 +12,7 @@ export const STATES: Record<PanelState, string> = {
   unavailable: "収集できません",
 };
 
-interface Props {
-  onImported: () => void;
-  children: ReactNode;
-}
-
-export default function Collect({ onImported, children }: Props) {
+export default function Collect({ children }: { children: ReactNode }) {
   const { status, refresh, revision } = useShared();
   const { data: overview } = useQuery("overview", api.overview, { revision });
   const [error, setError] = useState<string | null>(null);
@@ -159,7 +153,6 @@ export default function Collect({ onImported, children }: Props) {
           </dl>
         </>
       )}
-      <ImportOld onImported={onImported} />
       {children}
     </section>
   );

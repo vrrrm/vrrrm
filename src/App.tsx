@@ -23,7 +23,6 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("today");
   const [race, setRace] = useState<RaceRef | null>(null);
   const [player, setPlayer] = useState<string | null>(null);
-  const [imports, setImports] = useState(0);
   const updates = useUpdates();
 
   const openRace = useCallback((next: RaceRef) => {
@@ -39,12 +38,11 @@ export default function App() {
 
   const views: Record<Tab, React.ReactNode> = {
     today: <Today />,
-    // 開いたままの空のメモ欄が、取り込んだメモを上書きしないように、取り込んだら開き直す
-    races: <Races key={imports} selected={race} />,
+    races: <Races selected={race} />,
     players: <Players selected={player} />,
     search: <Search />,
     collect: (
-      <Collect onImported={() => setImports((n) => n + 1)}>
+      <Collect>
         <AppVersion {...updates} />
       </Collect>
     ),

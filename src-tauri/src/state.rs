@@ -38,10 +38,9 @@ impl AppState {
             || self.with_store(|s| s.screen_jobs()).is_ok_and(|jobs| !jobs.is_empty())
     }
 
-    /// `action` は「取り込んで」のように、「ください」が続く形
-    pub fn refuse_while_collecting(&self, action: &str) -> Answer<()> {
+    pub fn refuse_while_collecting(&self) -> Answer<()> {
         if self.collecting() {
-            return Err(format!("収集の途中です。終わるのを待つか、一時停止してから{action}ください"));
+            return Err("収集の途中です。終わるのを待つか、一時停止してから更新してください".to_owned());
         }
         Ok(())
     }

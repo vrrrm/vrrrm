@@ -38,19 +38,6 @@ export type HistoryRow = { place: number, date: string, raceNo: number, finishOr
 collected: boolean, };
 
 /**
- * 取り込んだ数
- */
-export type Imported = { favorites: number, memos: number, 
-/**
- * 新しいアプリに別のメモがあるので、入れなかったもの
- */
-otherMemos: number, programs: number, results: number, odds: number, 
-/**
- * 読めないので飛ばしたもの
- */
-unreadable: number, };
-
-/**
  * 1台の、周回ごとの順位
  */
 export type LapLine = { carNo: number, 
@@ -58,15 +45,6 @@ export type LapLine = { carNo: number,
  * 1周目から順に並び、最後はゴール線の通過順。順位のない周は `None`
  */
 ranks: Array<number | null>, };
-
-/**
- * 旧アプリの DB に入っているもの
- */
-export type LegacySummary = { favorites: number, memos: number, 
-/**
- * 出走表・結果・オッズのあるレースの数
- */
-programs: number, results: number, odds: number, firstDate: string | null, lastDate: string | null, };
 
 export type LiveMeeting = { day: DayRow, raceNo: number | null, raceName: string | null, distanceM: number | null, raceStartTime: string | null, liveStartTime: string | null, liveEndTime: string | null, };
 
@@ -137,10 +115,6 @@ before: Weather,
  * 発走時点
  */
 atStart: Weather, entries: Array<EntryRow>, results: Array<ResultView>, 
-/**
- * 旧アプリから取り込んだ結果か。周回の順位がなく、選手が抜けていることもある
- */
-imported: boolean, 
 /**
  * ゴールの順。周回の順位がなければ空
  */

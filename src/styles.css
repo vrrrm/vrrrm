@@ -288,11 +288,6 @@ summary {
   cursor: pointer;
 }
 
-input.path {
-  flex: 1;
-  min-width: 20rem;
-}
-
 /* 左の一覧 */
 
 h3.date {

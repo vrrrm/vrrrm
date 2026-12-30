@@ -54,11 +54,6 @@ export default function RacePane({ place, date, raceNo }: Props) {
       <WeatherLine label="発表時" weather={r.before} />
 
       <h4>結果</h4>
-      {r.imported && (
-        <p className="muted">
-          旧アプリから取り込んだ結果です。同着や事故の選手が抜けていることがあります。取り直すと、公式の内容に替わります。
-        </p>
-      )}
       {r.results.length > 0 ? <Results rows={r.results} /> : <p className="muted">結果はまだありません。</p>}
       <LapChart laps={r.laps} results={r.results} />
       <div className="columns">

@@ -1,7 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod collect;
-mod legacy;
 mod state;
 mod update;
 mod view;
@@ -52,9 +51,6 @@ fn main() {
             collect::collector_pause,
             collect::collector_resume,
             collect::collector_clear,
-            legacy::legacy_path,
-            legacy::legacy_summary,
-            legacy::legacy_import,
             update::app_info,
             update::update_check,
             update::update_install,
