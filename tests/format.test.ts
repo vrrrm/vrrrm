@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { DayRow } from "../src/api.ts";
 import {
   comboLabel,
   dayLabel,
   finishLabel,
   jobLabel,
+  missingOdds,
+  progressLabel,
   meetingName,
   oddsLabel,
   oddsRange,
@@ -83,6 +86,18 @@ test("知らないコードを、知っているふりをして出さない", ()
   assert.equal(trackLabel(3), "油");
   assert.equal(trackLabel(6), "");
   assert.equal(trackLabel(null), "");
+});
+
+test("集まり具合。結果がそろっても、オッズが欠けていれば分かる", () => {
+  const day = { finalRaceNo: 12, races: 12, results: 12, odds: 12 } as DayRow;
+  assert.equal(progressLabel(day), "12R");
+  assert.equal(progressLabel({ ...day, odds: 9 }), "オッズ 9/12R");
+  assert.equal(progressLabel({ ...day, results: 11, odds: 9 }), "結果 11/12R", "結果が先");
+  assert.equal(progressLabel({ ...day, finalRaceNo: null, odds: 0 }), "結果 12/?R");
+  assert.equal(progressLabel({ ...day, races: 0, results: 0, odds: 0 }), "未収集");
+  assert.equal(missingOdds({ ...day, odds: 9 }), 3);
+  assert.equal(missingOdds({ ...day, finalRaceNo: null, races: 5, odds: 4 }), 1);
+  assert.equal(missingOdds({ ...day, finalRaceNo: null, races: 5, odds: 6 }), 0);
 });
 
 test("割合", () => {

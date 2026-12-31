@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type DayDetail, type DayRow, type RaceRef } from "../api";
 import { ErrorText, FetchButton } from "../components";
-import { dayLabel, meetingName, PLACES, placeName } from "../format";
+import { dayLabel, hasAllResults, meetingName, missingOdds, PLACES, placeName, progressLabel } from "../format";
 import { useQuery, useShared } from "../hooks";
 import RacePane from "./RacePane";
 
@@ -53,6 +53,7 @@ export default function Races({ selected }: { selected: RaceRef | null }) {
           </div>
         </details>
         <ErrorText>{error}</ErrorText>
+        <OddsGaps place={place} race={race} onSelect={setRace} />
         {data?.days.length === 0 && (
           <p className="muted">
             まだ開催がありません。「最近の開催の一覧を取る」か「データ収集」から集めてください。
@@ -88,11 +89,35 @@ export default function Races({ selected }: { selected: RaceRef | null }) {
   );
 }
 
-/** どこまで集めてあるか */
-function progress(d: DayRow): string {
-  if (d.races === 0) return "未収集";
-  if (d.finalRaceNo !== null && d.results >= d.finalRaceNo) return `${d.results}R`;
-  return `結果 ${d.results}/${d.finalRaceNo ?? "?"}R`;
+/** オッズは後から取れなくなるので、欠けている日を一覧の先頭にも出す */
+function OddsGaps({ place, race, onSelect }: { place: number | null; race: RaceRef | null; onSelect: (race: RaceRef) => void }) {
+  const { revision } = useShared();
+  const { data, error } = useQuery(`gaps/${place}`, () => api.oddsGaps(place), { revision, keep: true });
+  if (error) return <ErrorText>{error}</ErrorText>;
+  if (!data?.length) return null;
+  return (
+    <div className="gaps">
+      <h3 className="date">オッズが足りない日(古い順)</h3>
+      <p className="muted">
+        オッズは、開催から約1か月で公式サイトから取れなくなります。日を選んで「この日の足りない分を集める」を押すと集まります。
+      </p>
+      {data.map((d) => (
+        <button
+          key={`${d.place}/${d.date}`}
+          type="button"
+          className="item"
+          aria-current={(race?.place === d.place && race?.date === d.date) || undefined}
+          onClick={() => onSelect({ place: d.place, date: d.date })}
+        >
+          <strong>{placeName(d.place)}</strong>
+          <span>{dayLabel(d.date)}</span>
+          <span className="tag">
+            オッズ {d.odds}/{d.odds + missingOdds(d)}R
+          </span>
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function DayButton({ day: d, current, onClick }: { day: DayRow; current: boolean; onClick: () => void }) {
@@ -102,7 +127,7 @@ function DayButton({ day: d, current, onClick }: { day: DayRow; current: boolean
       <span className="muted" title={d.title ?? undefined}>
         {[d.gradeName ?? (d.title && meetingName(d.title)), d.dayNo && `${d.dayNo}日目`].filter(Boolean).join(" ")}
       </span>
-      <span className="tag">{progress(d)}</span>
+      <span className="tag">{progressLabel(d)}</span>
     </button>
   );
 }
@@ -155,11 +180,12 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
   );
 }
 
-/** 結果が揃っていない日だけに出す */
+/** 結果かオッズがそろっていない日だけに出す */
 function CollectDay({ day: d }: { day: DayRow }) {
   const { status, refresh } = useShared();
   const [error, setError] = useState<string | null>(null);
-  if (d.finalRaceNo !== null && d.results >= d.finalRaceNo) return null;
+  const onlyOdds = hasAllResults(d);
+  if (onlyOdds && missingOdds(d) === 0) return null;
   const start = () => {
     setError(null);
     api.collectRange(d.place, d.date, d.date).then(refresh, (e) => setError(String(e)));
@@ -169,7 +195,11 @@ function CollectDay({ day: d }: { day: DayRow }) {
       <button type="button" onClick={start} disabled={status?.state === "running"}>
         この日の足りない分を集める
       </button>
-      <span className="muted">12レースの日で、約50件・2分です。</span>
+      <span className="muted">
+        {onlyOdds
+          ? `オッズが ${missingOdds(d)} レース分足りません。公式サイトでは、開催から約1か月で取れなくなります。`
+          : "12レースの日で、約50件・2分です。"}
+      </span>
       <ErrorText>{error}</ErrorText>
     </div>
   );

@@ -1,3 +1,5 @@
+import type { DayRow } from "./api";
+
 export const PLACES: readonly (readonly [number, string])[] = [
   [2, "川口"],
   [3, "伊勢崎"],
@@ -82,6 +84,22 @@ export const lapLabel = (index: number, count: number) => (index === count - 1 ?
 /** 走路状態のコード。意味を確かめられたものだけを出す */
 export const trackLabel = (code: number | null) =>
   code === null ? "" : (TRACKS[code] ?? "");
+
+/** その日のレースの数。最終レースが分からなければ、集めた数 */
+const raceCount = (d: DayRow) => d.finalRaceNo ?? d.races;
+
+/** 結果は集まったか */
+export const hasAllResults = (d: DayRow) => d.finalRaceNo !== null && d.results >= d.finalRaceNo;
+
+/** オッズの足りないレースの数 */
+export const missingOdds = (d: DayRow) => Math.max(0, raceCount(d) - d.odds);
+
+/** どこまで集めてあるか。結果がそろっていても、オッズが欠けていれば、そのことを出す */
+export function progressLabel(d: DayRow): string {
+  if (d.races === 0) return "未収集";
+  if (!hasAllResults(d)) return `結果 ${d.results}/${d.finalRaceNo ?? "?"}R`;
+  return missingOdds(d) > 0 ? `オッズ ${d.odds}/${d.finalRaceNo}R` : `${d.results}R`;
+}
 
 /** 着順の欄。着がなければ、事故や欠車の名前 */
 export const finishLabel = (order: number | null, accident: string | null) =>

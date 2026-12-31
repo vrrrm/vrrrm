@@ -1,6 +1,6 @@
 use super::cut;
-use crate::{Store, StoreError};
-use jiff::civil::Date;
+use crate::{Store, StoreError, policy};
+use jiff::civil::{Date, DateTime};
 use parse::Resource;
 use rusqlite::{OptionalExtension, Row, named_params};
 use serde::Serialize;
@@ -30,6 +30,8 @@ pub struct DayRow {
     /// 結果のあるレースの数
     pub results: i64,
     pub first_start: Option<String>,
+    /// 締切後のオッズがあるか、公式サイトにもうないと確かめたレースの数。`final_race_no` より少なければ、欠けている
+    pub odds: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -95,7 +97,18 @@ const DAY_COLUMNS: &str =
              OR EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id))),
     (SELECT COUNT(*) FROM races r WHERE r.place_code = d.place_code AND r.race_date = d.race_date
         AND EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id)),
-    (SELECT MIN(start_time) FROM races r WHERE r.place_code = d.place_code AND r.race_date = d.race_date)";
+    (SELECT MIN(start_time) FROM races r WHERE r.place_code = d.place_code AND r.race_date = d.race_date),
+    (SELECT COUNT(*) FROM resource_state s
+       LEFT JOIN raw_responses w USING (raw_id)
+       LEFT JOIN races r ON r.place_code = d.place_code AND r.race_date = d.race_date
+            AND s.resource = 'odds/' || r.place_code || '/' || r.race_date || '/' || r.race_no
+      -- 1日分だけを、主キーの範囲で探す('0' は '/' の次の文字)
+      WHERE s.resource > 'odds/' || d.place_code || '/' || d.race_date || '/'
+        AND s.resource < 'odds/' || d.place_code || '/' || d.race_date || '0'
+        AND (s.state IN ('final', 'gone')
+             -- 締切の前に取ったきりのものは、最後のオッズがまだない。締切が分からなければ、その日の終わりとみなす
+             OR s.state = 'provisional'
+                AND w.last_seen_at >= d.race_date || 'T' || COALESCE(r.vote_close_time, r.start_time, '24:00')))";
 
 const DAY_JOINS: &str =
     "LEFT JOIN race_days rd ON rd.place_code = d.place_code AND rd.race_date = d.race_date
@@ -113,6 +126,7 @@ fn day_row(r: &Row<'_>) -> rusqlite::Result<DayRow> {
         races: r.get(7)?,
         results: r.get(8)?,
         first_start: r.get(9)?,
+        odds: r.get(10)?,
     })
 }
 
@@ -131,6 +145,22 @@ impl Store {
             .collect::<Result<_, _>>()?;
         let (days, has_more) = cut(rows, limit);
         Ok(DayPage { days, has_more })
+    }
+
+    /// 集めた日のうち、オッズが欠けていて、まだ公式サイトから取れるはずの日。先に取れなくなる、古い日から
+    pub fn odds_gaps(&self, place: Option<i64>, now: DateTime) -> Result<Vec<DayRow>, StoreError> {
+        let (from, before) = policy::odds_still_available(now);
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {DAY_COLUMNS}
+               FROM (SELECT * FROM {ALL_DAYS} WHERE (:place IS NULL OR place_code = :place)
+                        AND race_date >= :from AND race_date < :before) d {DAY_JOINS}
+              ORDER BY d.race_date, d.place_code"
+        ))?;
+        let params =
+            named_params! { ":place": place, ":from": from.to_string(), ":before": before.to_string() };
+        let mut days = stmt.query_map(params, day_row)?.collect::<Result<Vec<_>, _>>()?;
+        days.retain(|d| d.races > 0 && d.odds < d.final_race_no.unwrap_or(d.races));
+        Ok(days)
     }
 
     pub fn day(&self, place: i64, date: Date) -> Result<Option<DayDetail>, StoreError> {

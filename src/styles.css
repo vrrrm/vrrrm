@@ -347,6 +347,12 @@ button.item[aria-current] {
   box-shadow: inset 3px 0 var(--accent);
 }
 
+.gaps {
+  margin-top: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
 .tag {
   font-size: 0.85rem;
 }

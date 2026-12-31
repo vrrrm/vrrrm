@@ -3,7 +3,8 @@
 use crate::state::{Answer, AppState};
 use jiff::civil::Date;
 use store::{
-    DayDetail, DayPage, PlayerDetail, PlayerPage, RaceDetail, RaceKey, SearchPage, SearchQuery, TodayView,
+    DayDetail, DayPage, DayRow, PlayerDetail, PlayerPage, RaceDetail, RaceKey, SearchPage, SearchQuery,
+    TodayView,
 };
 use tauri::State;
 
@@ -26,6 +27,12 @@ pub fn today(state: State<'_, AppState>) -> Answer<TodayView> {
 #[tauri::command(async)]
 pub fn days(state: State<'_, AppState>, place: Option<i64>, limit: usize) -> Answer<DayPage> {
     state.with_store(|s| s.days(place, limit))
+}
+
+/// オッズが欠けていて、まだ取れるはずの日
+#[tauri::command(async)]
+pub fn odds_gaps(state: State<'_, AppState>, place: Option<i64>) -> Answer<Vec<DayRow>> {
+    state.with_store(|s| s.odds_gaps(place, store::jst_now()))
 }
 
 #[tauri::command(async)]

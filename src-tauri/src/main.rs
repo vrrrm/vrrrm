@@ -31,6 +31,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             view::today,
             view::days,
+            view::odds_gaps,
             view::day,
             view::race,
             view::set_memo,

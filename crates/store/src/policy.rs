@@ -14,6 +14,8 @@ const EMPTY_RETRY_DAYS: i64 = 7;
 const SAME_DAY_MINUTES: i64 = 10;
 /// 発走から結果が出るまでの、少なくともかかる時間
 const RESULT_AFTER_MINUTES: i64 = 5;
+/// 公式サイトでオッズを見られる日数。約1か月としか分かっていないので、長めにしておく
+const ODDS_KEPT_DAYS: i64 = 31;
 /// 日付が変わっても、この時刻までは前の日の開催が続いているとみなす。
 /// ミッドナイト開催の中継は 24:05 まである
 const DAY_STARTS_AT: i8 = 1;
@@ -21,6 +23,12 @@ const DAY_STARTS_AT: i8 = 1;
 /// 開催の区切りで数えた今日
 fn racing_day(now: DateTime) -> Date {
     now.saturating_sub(Span::new().hours(DAY_STARTS_AT)).date()
+}
+
+/// 開催が終わっていて、オッズがまだ公式サイトにあるはずの日の範囲(始まりを含み、終わりを含まない)
+pub(crate) fn odds_still_available(now: DateTime) -> (Date, Date) {
+    let today = racing_day(now);
+    (today.saturating_sub(Span::new().days(ODDS_KEPT_DAYS)), today)
 }
 
 /// 発走時刻が分かっていて、まだ結果が出ていないはずのとき真

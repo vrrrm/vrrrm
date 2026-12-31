@@ -21,7 +21,11 @@ races: number,
 /**
  * 結果のあるレースの数
  */
-results: number, firstStart: string | null, };
+results: number, firstStart: string | null, 
+/**
+ * 締切後のオッズがあるか、公式サイトにもうないと確かめたレースの数。`final_race_no` より少なければ、欠けている
+ */
+odds: number, };
 
 export type EntryRow = { carNo: number, playerCode: string, playerName: string, age: number | null, rank: string | null, handicapM: number | null, bikeClass: number | null, bikeName: string | null, graduation: string | null, homePlace: number | null, trialMs: number | null, absent: boolean, };
 

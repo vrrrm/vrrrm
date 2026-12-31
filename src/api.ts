@@ -3,6 +3,7 @@ import type { AppInfo, CollectorStatus, Licenses, Overview } from "./generated/a
 import type {
   DayDetail,
   DayPage,
+  DayRow,
   PlayerDetail,
   PlayerPage,
   RaceDetail,
@@ -26,6 +27,7 @@ export const api = {
   overview: () => invoke<Overview>("overview"),
   today: () => invoke<TodayView>("today"),
   days: (place: number | null, limit: number) => invoke<DayPage>("days", { place, limit }),
+  oddsGaps: (place: number | null) => invoke<DayRow[]>("odds_gaps", { place }),
   day: (place: number, date: string) => invoke<DayDetail | null>("day", { place, date }),
   race: (place: number, date: string, raceNo: number) =>
     invoke<RaceDetail | null>("race", { place, date, raceNo }),

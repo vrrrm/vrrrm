@@ -368,3 +368,81 @@ fn search_narrows_by_each_condition() {
         SearchQuery { player: Some(" ".into()), from: Some(String::new()), to: Some(String::new()), ..q() };
     assert_eq!(rows(blank).len(), 16);
 }
+
+/// オッズの数と、欠けている日の一覧
+fn odds_of(s: &Store, now: DateTime) -> (i64, Vec<(i64, String)>) {
+    let gaps = s.odds_gaps(None, now).unwrap();
+    (
+        s.day(3, day(26)).unwrap().unwrap().day.odds,
+        gaps.into_iter().map(|d| (d.place, d.date[5..].to_owned())).collect(),
+    )
+}
+
+#[test]
+fn missing_odds_are_noticed_while_they_can_still_be_fetched() {
+    let mut s = store();
+    let isesaki = |days: &[&str]| days.iter().map(|d| (3, (*d).to_owned())).collect::<Vec<_>>();
+    assert_eq!(odds_of(&s, later()), (0, isesaki(&["12-26"])), "まだ集めていない日は並べない");
+
+    for no in 1..=10 {
+        s.ingest(&Resource::Odds(key(3, 26, no)), &fixtures::odds(), later()).unwrap();
+    }
+    assert_eq!(odds_of(&s, later()), (10, isesaki(&["12-26"])));
+    // 0件でも、1週間は毎日確かめ直すので、まだ欠けている
+    s.mark_empty(&Resource::Odds(key(3, 26, 11)), later()).unwrap();
+    assert_eq!(odds_of(&s, later()).0, 10);
+    // もう出てこないと確かめたら、欠けと数えない
+    let gone = date(2027, 1, 5).at(9, 0, 0, 0);
+    s.mark_empty(&Resource::Odds(key(3, 26, 11)), gone).unwrap();
+    assert_eq!(odds_of(&s, gone), (11, isesaki(&["12-26"])));
+    s.ingest(&Resource::Odds(key(3, 26, 12)), &fixtures::odds(), gone).unwrap();
+    assert_eq!(odds_of(&s, gone), (12, vec![]));
+}
+
+#[test]
+fn odds_taken_before_the_vote_closed_are_still_missing() {
+    let mut s = store();
+    let mut body = fixtures::odds();
+    let mut fetch = |s: &mut Store, no: i64, h: i8, m: i8| {
+        // 取るたびに中身が変わる
+        body["tnsOddsList"]["1"] = json!(format!("{h}.{}", m % 10));
+        s.ingest(&Resource::Odds(key(3, 26, no)), &body, day(26).at(h, m, 0, 0)).unwrap();
+    };
+    let count = |s: &Store| odds_of(s, day(27).at(9, 0, 0, 0)).0;
+    // 1R の締切は 10:54。2R は時刻が分からない
+    fetch(&mut s, 1, 10, 53);
+    assert_eq!(count(&s), 0);
+    fetch(&mut s, 1, 10, 54);
+    assert_eq!(count(&s), 1);
+    fetch(&mut s, 2, 23, 59);
+    assert_eq!(count(&s), 1);
+    s.ingest(&Resource::Odds(key(3, 26, 2)), &fixtures::odds(), day(27).at(0, 30, 0, 0)).unwrap();
+    assert_eq!(count(&s), 2);
+    // 後から0件と言われ、取れない時期になれば、締切前の値しかなくてもあきらめる
+    fetch(&mut s, 3, 9, 0);
+    assert_eq!(count(&s), 2);
+    s.mark_empty(&Resource::Odds(key(3, 26, 3)), date(2027, 2, 1).at(9, 0, 0, 0)).unwrap();
+    assert_eq!(count(&s), 3);
+}
+
+#[test]
+fn days_with_missing_odds_are_listed_from_the_oldest() {
+    let mut s = store();
+    for k in [key(3, 24, 1), key(2, 25, 1), key(3, 25, 1)] {
+        s.ingest(&Resource::Result(k), &fixtures::result(&k), later()).unwrap();
+    }
+    let list = |place, now| -> Vec<(i64, String)> {
+        let days = s.odds_gaps(place, now).unwrap();
+        days.into_iter().map(|d| (d.place, d.date[8..].to_owned())).collect()
+    };
+    let all = [(3, "24"), (2, "25"), (3, "25"), (3, "26")].map(|(p, d)| (p, d.to_owned()));
+    assert_eq!(list(None, later()), all);
+    assert_eq!(list(Some(2), later()), all[1..2]);
+    // 開催の途中の日は、まだ欠けているとは言えない
+    assert_eq!(list(None, day(26).at(18, 0, 0, 0)), all[..3]);
+    assert_eq!(list(None, day(27).at(0, 59, 0, 0)), all[..3]);
+    assert_eq!(list(None, day(27).at(1, 0, 0, 0)), all);
+    // 約1か月たつと、もう取れない
+    assert_eq!(list(None, date(2027, 1, 24).at(9, 0, 0, 0)), all);
+    assert_eq!(list(None, date(2027, 1, 25).at(9, 0, 0, 0)), all[1..]);
+}
