@@ -103,7 +103,7 @@ export async function openApp({ dir, db }: { dir: string; db: string }) {
       AUTORACE_DB: db,
       AUTORACE_SITE: `http://127.0.0.1:${closed}`,
       WEBVIEW2_USER_DATA_FOLDER: path.join(dir, "webview"),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+      AUTORACE_DEBUG_PORT: String(port),
     },
   });
 
@@ -193,6 +193,8 @@ export async function openApp({ dir, db }: { dir: string; db: string }) {
     photo: async (file: string, height: number, selector?: string) => {
       await send("Emulation.setDeviceMetricsOverride", { width: 1100, height, deviceScaleFactor: 1.5, mobile: false });
       if (selector) await js(`${all(selector)}[0].scrollIntoView({ block: "center" })`);
+      // 本物のマウスが窓の上にあると、その場所が押す前の色になる
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
       await sleep(400);
       const clip = selector
         ? await js(`(({ x, y, width, height }) => ({ x: x - 14, y: y - 8, width: width + 28, height: height + 16, scale: 1 }))(

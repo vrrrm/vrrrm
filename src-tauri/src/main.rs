@@ -22,6 +22,22 @@ fn database_path(app: &tauri::App) -> Result<PathBuf, Box<dyn Error>> {
     Ok(app.path().app_data_dir()?.join("autorace.db"))
 }
 
+/// 画面のテストでは、開発版だけ、WebView2 の開発者用の口を開ける。
+/// 環境変数で WebView2 に直接頼む方法は、管理者で動いていると無視される(GitHub Actions がそう)
+fn context() -> tauri::Context {
+    let mut context = tauri::generate_context!();
+    let port = std::env::var("AUTORACE_DEBUG_PORT").ok().and_then(|p| p.parse::<u16>().ok());
+    if let Some(port) = port.filter(|_| cfg!(debug_assertions)) {
+        for window in &mut context.config_mut().app.windows {
+            // 指定すると wry の初期値が消えるので、同じものを付け直す
+            window.additional_browser_args = Some(format!(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
+            ));
+        }
+    }
+    context
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -62,6 +78,6 @@ fn main() {
             update::update_check,
             update::update_install,
         ])
-        .run(tauri::generate_context!())
+        .run(context())
         .expect("アプリを起動できませんでした");
 }
