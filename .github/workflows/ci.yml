@@ -59,3 +59,6 @@ jobs:
       - run: cargo clippy -p app --all-targets --locked -- -D warnings
       - run: cargo test -p app -p collector --locked
       - run: git diff --exit-code -- src/generated
+      # アプリを架空のデータで開き、5画面を確かめる
+      - run: npm run tauri build -- --debug --no-bundle
+      - run: npm run test:screens

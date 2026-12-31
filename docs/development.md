@@ -32,6 +32,27 @@ npm test
 npm run build
 ```
 
+画面は、開発版のアプリを架空のデータで開いて確かめます。窓が開いて、10 秒ほどで閉じます。ふだんのデータには触れず、公式サイトにも送りません。
+
+```powershell
+npm run tauri build -- --debug --no-bundle
+npm run test:screens
+```
+
+## 架空のデータ
+
+次で、架空の開催の入った DB を作れます。昨日までの伊勢崎と、今日の川口が入ります。`AUTORACE_DB` にこのファイルを指定してアプリを開くと、集めなくても画面を試せます。
+
+```powershell
+cargo run -p store --example demo -- demo.db
+```
+
+README の写真も、このデータから撮り直せます。
+
+```powershell
+npm run photos
+```
+
 ## 実際のデータの扱い
 
 集めたデータは配りません。公式サイトの応答も、リポジトリに入れません。テストは架空の選手名で作ったデータ(`crates/parse/src/fixtures.rs`)を使い、README の写真も架空のデータで撮ります。

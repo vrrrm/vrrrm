@@ -1,0 +1,174 @@
+// 開発版のアプリを架空のデータで開き、画面(WebView2)の開発者用の口から操作する。
+// 送り先を PC の中の閉じた口にするので、公式サイトには何も届かない。
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { inflateSync } from "node:zlib";
+
+export const ROOT = path.join(import.meta.dirname, "../..");
+const EXE = path.join(ROOT, "target/debug/vrrrm.exe");
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** 新しいフォルダに、架空の開催の入った DB を作る */
+export function makeDemo(): { dir: string; db: string } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vrrrm-screens-"));
+  const db = path.join(dir, "demo.db");
+  const made = spawnSync("cargo", ["run", "-q", "-p", "store", "--example", "demo", "--", db], {
+    cwd: ROOT,
+    stdio: "inherit",
+  });
+  assert.equal(made.status, 0, "架空のデータを作れない");
+  return { dir, db };
+}
+
+/** 保存した応答を、アプリを通さずに読む */
+export function readRaw(db: string, resource: string): any {
+  const conn = new DatabaseSync(db, { readOnly: true });
+  try {
+    const row = conn
+      .prepare("SELECT body_z FROM raw_responses WHERE resource = ? ORDER BY raw_id DESC LIMIT 1")
+      .get(resource);
+    assert.ok(row, `${resource} がない`);
+    return JSON.parse(inflateSync(row["body_z"] as Uint8Array).toString());
+  } finally {
+    conn.close();
+  }
+}
+
+async function freePort(): Promise<number> {
+  const server = net.createServer().listen(0, "127.0.0.1");
+  await new Promise((done) => server.once("listening", done));
+  const { port } = server.address() as net.AddressInfo;
+  await new Promise((done) => server.close(done));
+  return port;
+}
+
+export type App = Awaited<ReturnType<typeof openApp>>;
+
+export async function openApp({ dir, db }: { dir: string; db: string }) {
+  assert.ok(fs.existsSync(EXE), "先に npm run tauri build -- --debug --no-bundle でアプリを作ってください");
+  const [port, closed] = [await freePort(), await freePort()];
+  const child = spawn(EXE, [], {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      AUTORACE_DB: db,
+      AUTORACE_SITE: `http://127.0.0.1:${closed}`,
+      WEBVIEW2_USER_DATA_FOLDER: path.join(dir, "webview"),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+    },
+  });
+
+  let url: string | undefined;
+  for (const end = Date.now() + 60_000; !url && Date.now() < end && child.exitCode === null; await sleep(200)) {
+    const pages = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json(), () => []);
+    url = pages.find((p: any) => p.type === "page" && p.url.includes("tauri"))?.webSocketDebuggerUrl;
+  }
+  if (!url) {
+    child.kill();
+    throw new Error("アプリの画面が開かない");
+  }
+
+  const ws = new WebSocket(url);
+  await new Promise((done, fail) => {
+    ws.onopen = done;
+    ws.onerror = fail;
+  });
+  const waits = new Map<number, { done: (value: any) => void; fail: (e: Error) => void }>();
+  /** 画面で起きたエラー */
+  const errors: string[] = [];
+  ws.onmessage = ({ data }) => {
+    const m = JSON.parse(String(data));
+    if (m.id) {
+      const wait = waits.get(m.id);
+      waits.delete(m.id);
+      if (m.error) wait?.fail(new Error(m.error.message));
+      else wait?.done(m.result);
+    } else if (m.method === "Runtime.exceptionThrown") {
+      errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    } else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") {
+      errors.push(m.params.args.map((a: any) => a.value ?? a.description).join(" "));
+    }
+  };
+  let id = 0;
+  const send = (method: string, params: object = {}) =>
+    new Promise<any>((done, fail) => {
+      waits.set(++id, { done, fail });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  await send("Runtime.enable");
+  await send("Page.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 932, deviceScaleFactor: 1.5, mobile: false });
+  // PC の設定に左右されないように、明るい配色で開く
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+
+  const js = async (expression: string): Promise<any> => {
+    const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  };
+  /** 見えている要素だけ。タブは隠すだけなので、ほかの画面の中身も残っている */
+  const all = (selector: string, text = "") =>
+    `[...document.querySelectorAll(${JSON.stringify(selector)})]
+       .filter((e) => e.checkVisibility() && e.textContent.includes(${JSON.stringify(text)}))`;
+
+  const until = async (selector: string, text = "") => {
+    for (const end = Date.now() + 15_000; !(await js(`${all(selector, text)}.length > 0`)); await sleep(50)) {
+      if (Date.now() > end) throw new Error(`待っても出ない: ${selector} ${text}\n${await js("document.body.innerText")}`);
+    }
+  };
+  const app = {
+    errors,
+    js,
+    until,
+    count: (selector: string, text = ""): Promise<number> => js(`${all(selector, text)}.length`),
+    text: (selector: string): Promise<string> => js(`${all(selector)}.map((e) => e.innerText).join("\\n")`),
+    /** 表の中身。行ごと、列ごとの文字 */
+    cells: (table: string): Promise<string[][]> =>
+      js(`${all(`${table} tbody tr`)}.map((tr) => [...tr.cells].map((c) => c.innerText.trim()))`),
+    click: async (selector: string, text = "") => {
+      await until(selector, text);
+      await js(`${all(selector, text)}[0].click()`);
+      await sleep(150);
+    },
+    /** 人が打ったのと同じ形で、入力欄の中身を替える */
+    fill: async (selector: string, value: string) => {
+      await until(selector);
+      await js(`{
+        const e = ${all(selector)}[0];
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value").set.call(e, ${JSON.stringify(value)});
+        e.dispatchEvent(new Event("input", { bubbles: true }));
+        e.dispatchEvent(new Event("change", { bubbles: true }));
+      }`);
+    },
+    /** 見えている範囲か、`selector` の要素だけを撮る */
+    photo: async (file: string, height: number, selector?: string) => {
+      await send("Emulation.setDeviceMetricsOverride", { width: 1100, height, deviceScaleFactor: 1.5, mobile: false });
+      if (selector) await js(`${all(selector)}[0].scrollIntoView({ block: "center" })`);
+      await sleep(400);
+      const clip = selector
+        ? await js(`(({ x, y, width, height }) => ({ x: x - 14, y: y - 8, width: width + 28, height: height + 16, scale: 1 }))(
+            ${all(selector)}[0].getBoundingClientRect())`)
+        : undefined;
+      const { data } = await send("Page.captureScreenshot", { format: "png", ...(clip && { clip }) });
+      fs.writeFileSync(file, Buffer.from(data, "base64"));
+    },
+    close: async () => {
+      ws.close();
+      const exited = new Promise((done) => child.once("exit", done));
+      child.kill();
+      await exited;
+    },
+  };
+  await until("nav button");
+  return app;
+}
+
+/** 閉じた直後は WebView2 がまだファイルをつかんでいるので、少し待って消す */
+export function removeDemo(dir: string): void {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+}

@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { makeDemo, openApp, readRaw, removeDemo, type App } from "./app.ts";
+
+let demo: ReturnType<typeof makeDemo>;
+let app: App;
+/** 昨日。伊勢崎の最終日 */
+let day: string;
+
+const name = (raw: string) => raw.replace(/\s+/g, " ");
+const openRace = async (raceNo: number, label = "3日目") => {
+  await app.click("button.tab", "開催・レース");
+  await app.click("aside button.item", label);
+  await app.click(".chips button", `${raceNo}R`);
+  await app.until("h3", `${raceNo}R `);
+};
+
+before(async () => {
+  demo = makeDemo();
+  const [today] = readRaw(demo.db, "hold/today").today;
+  day = new Date(Date.parse(today.periodStartDate) - 86_400_000).toISOString().slice(0, 10);
+  app = await openApp(demo);
+});
+
+after(async () => {
+  await app?.close();
+  if (demo) removeDemo(demo.dir);
+});
+
+test("本日の開催から、発走前のレースを開ける", async () => {
+  await app.until("article.card", "川口");
+  assert.match(await app.text("article.card"), /1R \/ 見本杯予選 \/ 3100m \/ 発走 10:29/);
+  await app.click("article.card button", "レースを見る");
+  await app.until("p", "結果はまだありません。");
+  assert.equal((await app.cells("table.entries")).length, 8);
+});
+
+test("結果と出走表は、保存した応答と同じ", async () => {
+  await openRace(12);
+  await app.until("table.results");
+  const { raceResult } = readRaw(demo.db, `result/3/${day}/12`);
+  assert.deepEqual(
+    (await app.cells("table.results")).map((r) => [r[0], r[1], r[2], r[5], r[6], r[7]]),
+    raceResult.map((r: any) => [`${r.order}`, `${r.carNo}`, name(r.playerName), r.traialTime, r.raceTime, r.st]),
+  );
+  const { playerList } = readRaw(demo.db, `program/3/${day}/12`);
+  assert.deepEqual(
+    (await app.cells("table.entries")).map((r) => r.slice(0, 5)),
+    playerList.map((p: any) => [`${p.carNo}`, name(p.playerName), `${p.age}`, p.rank, `${p.handicap}m`]),
+  );
+});
+
+test("グラフの元の値は、保存した応答と同じ", async () => {
+  await app.until("figure.chart", "周回ごとの順位");
+  await app.until("figure.chart", "11 時点分です。");
+  await app.js(`document.querySelectorAll("figure details").forEach((d) => { d.open = true; })`);
+  const last = (await app.cells("table.history-odds")).at(-1);
+  assert.deepEqual(last?.slice(1), Object.values(readRaw(demo.db, `odds/3/${day}/12`).tnsOddsList));
+});
+
+test("事故と欠車が分かる", async () => {
+  await openRace(5);
+  await app.until("table.results", "落車");
+  const notes = (await app.cells("table.results")).map((r) => [r[0], r[8]]);
+  assert.deepEqual(notes.slice(5), [["6", ""], ["-", "他落"], ["-", "落車"]]);
+  await openRace(7);
+  await app.until("table.entries", "(欠車)");
+  assert.equal(await app.count("tr.absent"), 1);
+});
+
+test("オッズの欠けた日を、一覧から見つけられる", async () => {
+  await app.click(".gaps button", "オッズ 9/12R");
+  await app.until(".content", "オッズが 3 レース分足りません。");
+});
+
+test("メモは、書いたレースに残る", async () => {
+  await openRace(1);
+  await app.fill("#memo", "画面のテスト");
+  await app.until("p", "保存しました");
+  await openRace(12);
+  assert.match(await app.js(`document.querySelector("#memo").value`), /追い上げ/);
+  await openRace(1);
+  assert.equal(await app.js(`document.querySelector("#memo").value`), "画面のテスト");
+});
+
+test("結果から選手を開き、お気に入りで絞れる", async () => {
+  await openRace(12);
+  const [winner] = readRaw(demo.db, `result/3/${day}/12`).raceResult;
+  await app.click("table.results button", name(winner.playerName));
+  await app.until(".content h2", name(winner.playerName));
+  await app.until(".content h4", "通算成績");
+  await app.until("figure.chart", "着順の推移");
+  await app.until("aside p", "96 人");
+  await app.click("aside .check input");
+  await app.until("aside p", "3 人");
+});
+
+test("検索で見つけたレースを開ける", async () => {
+  await app.click("button.tab", "検索");
+  await app.fill("input[aria-label='開始日']", day);
+  await app.fill("select[aria-label='着順の下']", "1");
+  await app.click("button.primary", "検索");
+  await app.until("p", "12 件");
+  await app.click("table.found button.link");
+  await app.until(".content h2", "伊勢崎");
+});
+
+test("ボタンを押していないので、1件も送っていない。画面のエラーもない", async () => {
+  await app.click("button.tab", "データ収集");
+  await app.until("main", "データ収集");
+  const status = await app.js(`window.__TAURI_INTERNALS__.invoke("collector_status")`);
+  assert.equal(status.sentToday, 0);
+  assert.deepEqual(app.errors, []);
+});
