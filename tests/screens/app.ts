@@ -109,6 +109,8 @@ export async function openApp({ dir, db }: { dir: string; db: string }, now?: st
     },
   });
 
+  const exited = new Promise((done) => child.once("exit", done));
+
   let url: string | undefined;
   for (const end = Date.now() + 60_000; !url && Date.now() < end && child.exitCode === null; await sleep(200)) {
     const pages = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json(), () => []);
@@ -192,6 +194,11 @@ export async function openApp({ dir, db }: { dir: string; db: string }, now?: st
         e.dispatchEvent(new Event("change", { bubbles: true }));
       }`);
     },
+    /** 人が押したのと同じ形で、キーを1つ押す */
+    press: async (key: string) => {
+      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key });
+      await sleep(150);
+    },
     /** 見えている範囲か、`selector` の要素だけを撮る */
     photo: async (file: string, height: number, selector?: string) => {
       await send("Emulation.setDeviceMetricsOverride", { width: 1100, height, deviceScaleFactor: 1.5, mobile: false });
@@ -206,9 +213,15 @@ export async function openApp({ dir, db }: { dir: string; db: string }, now?: st
       const { data } = await send("Page.captureScreenshot", { format: "png", ...(clip && { clip }) });
       fs.writeFileSync(file, Buffer.from(data, "base64"));
     },
+    /** 人が × を押したのと同じ合図で閉じる */
+    quit: async () => {
+      ws.close();
+      const asked = spawnSync("taskkill", ["/PID", String(child.pid)]);
+      assert.equal(asked.status, 0, "閉じる合図を送れない");
+      await exited;
+    },
     close: async () => {
       ws.close();
-      const exited = new Promise((done) => child.once("exit", done));
       child.kill();
       await exited;
     },

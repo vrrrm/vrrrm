@@ -1,6 +1,7 @@
 //! アプリの更新。配信元に新しい版があるかを確かめ、署名を検証してから入れる。
 
 use crate::state::{Answer, AppState};
+use crate::window;
 use serde::Serialize;
 use std::time::Duration;
 use tauri::{AppHandle, State, ipc::Channel};
@@ -55,6 +56,7 @@ pub async fn update_install(app: AppHandle, state: State<'_, AppState>, progress
     let installer = update.download(on_chunk, || {}).await.map_err(explain)?;
     // ダウンロードの間に始まった収集があれば、送るのを止める。残りは開き直した後に再開できる
     state.pause_if_collecting();
+    window::save(&app);
     // Windows では、ここでアプリが終わり、インストーラが新しい版を開く
     update.install(installer).map_err(explain)?;
     app.restart()

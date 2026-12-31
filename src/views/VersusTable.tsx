@@ -1,8 +1,11 @@
+import { useContext } from "react";
 import type { RaceDetail } from "../api";
 import { Car, PlayerLink } from "../components";
+import { LinksContext } from "../hooks";
 
 /** このレースに乗る選手どうしの、これまでの先着の回数。行の選手から見た数 */
 export default function VersusTable({ entries, versus }: Pick<RaceDetail, "entries" | "versus">) {
+  const { openPlayer } = useContext(LinksContext);
   if (entries.length === 0) return null;
   const find = (carNo: number, other: number) => versus.find((v) => v.carNo === carNo && v.other === other);
   return (
@@ -13,7 +16,7 @@ export default function VersusTable({ entries, versus }: Pick<RaceDetail, "entri
       ) : (
         <>
           <p className="muted">
-            左の選手が、上の車番の選手に先着した回数と、先着された回数です(先着の多いほうは太字)。このレースより前に、2人とも完走したレースだけを数えています。手元にあるのは、集めた結果と、出走表に付いてくる過去成績だけなので、実際にはもっと対戦していることがあります。
+            左の選手が、上の車番の選手に先着した回数と、先着された回数です(先着の多いほうは太字)。このレースより前に、2人とも完走したレースだけを数えています。手元にあるのは、集めた結果と、出走表に付いてくる過去成績だけなので、実際にはもっと対戦していることがあります。回数を押すと、2人を比べられます。
           </p>
           <div className="wide">
             <table className="versus">
@@ -43,7 +46,14 @@ export default function VersusTable({ entries, versus }: Pick<RaceDetail, "entri
                       if (!v) return <td key={o.carNo} className="num muted">-</td>;
                       return (
                         <td key={o.carNo} className={v.ahead > v.behind ? "num better" : "num"}>
-                          {v.ahead}-{v.behind}
+                          <button
+                            type="button"
+                            className="link"
+                            title="2人を比べる"
+                            onClick={() => openPlayer(e.playerCode, o.playerCode)}
+                          >
+                            {v.ahead}-{v.behind}
+                          </button>
                           {v.tied > 0 && <small className="muted"> 同着{v.tied}</small>}
                         </td>
                       );

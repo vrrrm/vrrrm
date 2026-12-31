@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
 import { api, type CollectorStatus, type RaceRef } from "./api";
 
 interface Shared {
@@ -56,9 +56,15 @@ export function useShared(): Shared {
   return shared;
 }
 
+/** 1人の選手。`rival` があれば、その選手と比べる */
+export interface PlayerRef {
+  code: string;
+  rival?: string;
+}
+
 interface Links {
   openRace: (race: RaceRef) => void;
-  openPlayer: (code: string) => void;
+  openPlayer: (code: string, rival?: string) => void;
   openCollect: () => void;
 }
 
@@ -99,4 +105,24 @@ export function useQuery<T>(
     // load は key から決まるので、key だけを見る
   }, [key, revision]);
   return state && key !== null && (keep || state.key === key) ? state : {};
+}
+
+/** 矢印キーを、もともと使う場所。チェックの欄は使わない */
+const OWN_ARROWS = "input:not([type=checkbox]), select, textarea, dialog[open]";
+
+/** ← と → のキーで移る。文字の欄やグラフを使っている間と、画面が隠れている間は動かない */
+export function useArrows(left: () => void, right: () => void) {
+  const press = useEffectEvent((e: KeyboardEvent) => {
+    // グラフは、自分で使ったキーに印を付ける
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const move = { ArrowLeft: left, ArrowRight: right }[e.key];
+    if (!move || (e.target instanceof Element && e.target.closest(OWN_ARROWS))) return;
+    e.preventDefault();
+    move();
+  });
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => press(e);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 }

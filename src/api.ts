@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { AppInfo, CollectorStatus, Licenses, Overview, SavedFile, Settings } from "./generated/app";
 import type {
   AlertView,
+  Comparison,
   DayDetail,
   DayPage,
   DayRow,
@@ -43,8 +44,13 @@ export const api = {
   /** `all` が偽なら、戦績は新しいほうの一部だけを返す。成績は、いつもすべての走で数える */
   player: (code: string, filter: RunFilter, all: boolean) =>
     invoke<PlayerDetail | null>("player", { code, filter, all }),
+  compare: (codes: [string, string], filter: RunFilter) =>
+    invoke<Comparison | null>("compare", { codes, filter }),
   searchChoices: () => invoke<SearchChoices>("search_choices"),
   search: (query: SearchQuery) => invoke<SearchPage>("search", { query }),
+  /** 普段のブラウザで、公式サイトの結果のページを開く。アプリからは何も送らない */
+  openResultPage: (place: number, date: string, raceNo: number) =>
+    invoke<void>("open_result_page", { place, date, raceNo }),
   setMemo: (place: number, date: string, raceNo: number, memo: string) =>
     invoke<void>("set_memo", { place, date, raceNo, memo }),
   setPlayerMemo: (code: string, memo: string) => invoke<void>("set_player_memo", { code, memo }),

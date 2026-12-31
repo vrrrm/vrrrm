@@ -7,7 +7,7 @@ mod engine;
 mod transport;
 mod worker;
 
-pub use endpoint::Request;
+pub use endpoint::{Request, result_page};
 pub use engine::{Clock, Engine, Limits, Step, SystemClock};
 pub use transport::{Http, Response, Session, Transport};
 pub use worker::{Collector, RunState, StartError};

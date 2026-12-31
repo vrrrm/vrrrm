@@ -43,6 +43,25 @@ error: string | null, };
  */
 export type ComingRow = { place: number, periodStart: string, periodEnd: string | null, dayNo: number | null, title: string | null, gradeName: string | null, liveStartTime: string | null, liveEndTime: string | null, };
 
+/**
+ * 比べる2人のうちの1人。どの数も、同じ条件で絞った走から数える
+ */
+export type Compared = { player: PlayerRow, stats: PlayerStats, byTrack: Array<TrackStats>, pace: Array<PaceStats>, };
+
+export type Comparison = { sides: [Compared, Compared], 
+/**
+ * 2人とも走り、どちらの走も条件に合う、同じレース。新しい順。欠車と不成立は入れない
+ */
+met: Array<[HistoryRow, HistoryRow]>, 
+/**
+ * `met` のうち、2人とも完走し、それぞれが先着した回数
+ */
+ahead: [number, number], tied: number, 
+/**
+ * 条件を付けないときの、2人のハンデ
+ */
+handicaps: Array<number>, };
+
 export type DayDetail = { day: DayRow, races: Array<RaceTab>, 
 /**
  * 日付順で前と後の開催日(ほかの場も含む)

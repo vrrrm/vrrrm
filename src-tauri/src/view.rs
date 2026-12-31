@@ -1,11 +1,11 @@
 //! 保存したデータを画面に出す命令。サイトには何も送らない。
 
 use crate::clock;
-use crate::state::{Answer, AppState};
+use crate::state::{Answer, AppState, site};
 use jiff::civil::Date;
 use store::{
-    BetType, DayDetail, DayPage, DayRow, MemoPage, OddsHistory, PlayerDetail, PlayerPage, RaceDetail,
-    RaceKey, RunFilter, SearchChoices, SearchPage, SearchQuery, TodayView,
+    BetType, Comparison, DayDetail, DayPage, DayRow, MemoPage, OddsHistory, PlayerDetail, PlayerPage,
+    RaceDetail, RaceKey, RunFilter, SearchChoices, SearchPage, SearchQuery, TodayView,
 };
 use tauri::State;
 
@@ -54,6 +54,14 @@ pub fn race(
 ) -> Answer<Option<RaceDetail>> {
     let key = race_key(place, &date, race_no)?;
     state.with_store(|s| s.race(&key))
+}
+
+/// 結果のページを、普段のブラウザで開く。開くだけで、アプリからは何も送らない
+#[tauri::command(async)]
+pub fn open_result_page(place: i64, date: String, race_no: i64) -> Answer<()> {
+    let key = race_key(place, &date, race_no)?;
+    let page = collector::result_page(&site()?, &key).ok_or("この場のページは分かりません")?;
+    open::that_detached(page).map_err(|e| format!("ブラウザを開けませんでした。{e}"))
 }
 
 /// 1つの賭式の、すべての買い目のオッズの推移
@@ -107,6 +115,20 @@ pub fn player(
     all: bool,
 ) -> Answer<Option<PlayerDetail>> {
     state.with_store(|s| s.player(&code, &filter, (!all).then_some(HISTORY)))
+}
+
+/// 2人を、同じ条件で絞って比べる
+#[tauri::command(async)]
+pub fn compare(
+    state: State<'_, AppState>,
+    codes: [String; 2],
+    filter: RunFilter,
+) -> Answer<Option<Comparison>> {
+    let [a, b] = &codes;
+    if a == b {
+        return Err("同じ選手どうしは比べられません".to_owned());
+    }
+    state.with_store(|s| s.compare([a, b], &filter))
 }
 
 #[tauri::command(async)]

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { countRuns, expectedVersus, makeDemo, openApp, readAll, readRaw, removeDemo, type App } from "./app.ts";
@@ -15,6 +16,61 @@ const openRace = async (raceNo: number, label = "3日目") => {
   await app.click(".chips button", `${raceNo}R`);
   await app.until("h3", `${raceNo}R `);
 };
+
+interface Run {
+  place: number;
+  date: string;
+  track: number;
+  counted: boolean;
+  /** 完走したときの着順 */
+  order?: number;
+  handicap?: number;
+  /** 周の番号の順に並べた順位。最後まで走っていれば、終わりはゴール */
+  ranks?: number[];
+  full?: boolean;
+}
+
+/** 保存した応答だけから集めた、この選手の走。集めた結果があれば、過去成績より優先する */
+function runsOf(code: string): Map<string, Run> {
+  const runs = new Map<string, Run>();
+  const finished = (order: number) => (order >= 1 && order <= 8 ? order : undefined);
+  const counted = (r: any) => finished(r.order) !== undefined || (!!r.accidentName && !r.accidentName.startsWith("欠"));
+  for (const [, body] of readAll(demo.db, "program/%")) {
+    for (const list of Object.keys(body).filter((key) => /^latest(3|10|5\w+Track)List$/.test(key))) {
+      const value = body[list][code];
+      for (const r of Array.isArray(value) ? value : (value?.raceList ?? [])) {
+        const order = Number(r.order);
+        runs.set(`${r.placeCode}/${r.raceDate}/${r.raceNo}`, {
+          place: r.placeCode,
+          date: r.raceDate,
+          track: r.situationCode,
+          counted: counted({ ...r, order }),
+          order: finished(order),
+        });
+      }
+    }
+  }
+  for (const [resource, { raceResult, grandNoteList }] of readAll(demo.db, "result/%")) {
+    const row = raceResult.find((r: any) => r.playerCode === code);
+    if (!row) continue;
+    const race = resource.slice("result/".length);
+    const entry = readRaw(demo.db, `program/${race}`).playerList.find((p: any) => p.playerCode === code);
+    const ranks: number[] = grandNoteList
+      .toSorted((a: any, b: any) => a.lapNo - b.lapNo)
+      .flatMap((lap: any) => lap.rankList.filter((r: any) => Number(r.carNo) === row.carNo).map((r: any) => r.rank));
+    runs.set(race, {
+      place: Number(race.split("/")[0]),
+      date: race.split("/")[1]!,
+      track: readRaw(demo.db, `info/${race}`).raceSituationCode,
+      counted: counted(row),
+      order: finished(row.order),
+      handicap: entry.handicap,
+      ranks,
+      full: ranks.length === grandNoteList.length,
+    });
+  }
+  return runs;
+}
 
 before(async () => {
   demo = makeDemo();
@@ -170,6 +226,54 @@ test("単勝のほかの賭式の推移も、保存した応答と同じ", async
   assert.equal((await labels()).length, 8);
 });
 
+test("レースを前後に移っても、選んだ賭式と見ている部分は変わらない", async () => {
+  await openRace(12);
+  assert.equal(await app.count(".races button:disabled", "次のレース"), 1);
+  await app.click(".chips button", "3連単");
+  await app.until("figcaption", "3連単オッズの推移");
+  const top = () =>
+    app.js(`[...document.querySelectorAll(".race h4")].find((e) => e.checkVisibility() && e.textContent === "出走表").getBoundingClientRect().top`);
+  await app.js(`{
+    const content = [...document.querySelectorAll(".content")].find((e) => e.checkVisibility());
+    content.scrollTop += ${await top()} - content.getBoundingClientRect().top - 80;
+  }`);
+  const seen = await top();
+  for (const [key, race] of [["ArrowLeft", "11R "], ["ArrowLeft", "10R "], ["ArrowRight", "11R "], ["ArrowRight", "12R "]] as const) {
+    await app.press(key);
+    await app.until("h3", race);
+    assert.ok(Math.abs((await top()) - seen) <= 1, `${race}で、見ている部分がずれる`);
+    assert.equal(await app.count(".chips button[aria-current]", "3連単"), 1, `${race}で、賭式が変わる`);
+  }
+
+  // 端では動かない。文字を打つときとグラフを動かすときは、そちらに使う
+  await app.press("ArrowRight");
+  await app.until("h3", "12R ");
+  for (const own of ["textarea", "figure.chart [tabindex]"]) {
+    await app.js(`[...document.querySelectorAll(${JSON.stringify(own)})].find((e) => e.checkVisibility()).focus()`);
+    await app.press("ArrowLeft");
+    assert.equal(await app.count("h3", "12R "), 1, own);
+  }
+  // ほかの画面で押しても、隠れているレースは動かない
+  await app.click("button.tab", "本日の開催");
+  await app.press("ArrowLeft");
+  await app.click("button.tab", "開催・レース");
+  await app.until("h3", "12R ");
+  await app.click(".races button", "前のレース");
+  await app.until("h3", "11R ");
+  await app.click(".races button", "1R");
+  await app.until(".races button:disabled", "前のレース");
+});
+
+test("公式の結果のページは、結果のあるレースだけで開ける", async () => {
+  // 押すと普段のブラウザが開くので、ここでは出ているかだけを見る
+  await openRace(12);
+  assert.equal(await app.count("button", "公式の結果のページを開く"), 1);
+  await app.click("button.tab", "本日の開催");
+  await app.click("article.card button", "レースを見る");
+  await app.until("p", "結果はまだありません。");
+  assert.equal(await app.count("button", "公式の結果のページを開く"), 0);
+});
+
 test("事故と欠車が分かる", async () => {
   await openRace(5);
   await app.until("table.results", "落車");
@@ -226,6 +330,8 @@ test("結果から選手を開き、お気に入りで絞れる", async () => {
   await app.until("aside p", "96 人");
   await app.click("aside .check input");
   await app.until("aside p", "3 人");
+  await app.click("aside .check input");
+  await app.until("aside p", "96 人");
 });
 
 test("選手の成績は、絞っても戦績の行と合い、レース運びは保存した応答と同じ", async () => {
@@ -235,47 +341,7 @@ test("選手の成績は、絞っても戦績の行と合い、レース運び�
   await app.click("table.results button", name(winner.playerName));
   await app.until(".content h4", "レース運び");
 
-  // 保存した応答だけから集めた、この選手の走。集めた結果があれば、過去成績より優先する
-  interface Run {
-    place: number;
-    date: string;
-    track: number;
-    counted: boolean;
-    handicap?: number;
-    /** 周の番号の順に並べた順位。最後まで走っていれば、終わりはゴール */
-    ranks?: number[];
-    full?: boolean;
-  }
-  const runs = new Map<string, Run>();
-  const counted = (r: any) => (r.order >= 1 && r.order <= 8) || (!!r.accidentName && !r.accidentName.startsWith("欠"));
-  for (const [, body] of readAll(demo.db, "program/%")) {
-    for (const list of Object.keys(body).filter((key) => /^latest(3|10|5\w+Track)List$/.test(key))) {
-      const value = body[list][code];
-      for (const r of Array.isArray(value) ? value : (value?.raceList ?? [])) {
-        const run = { place: r.placeCode, date: r.raceDate, track: r.situationCode, counted: counted({ ...r, order: Number(r.order) }) };
-        runs.set(`${r.placeCode}/${r.raceDate}/${r.raceNo}`, run);
-      }
-    }
-  }
-  for (const [resource, { raceResult, grandNoteList }] of readAll(demo.db, "result/%")) {
-    const row = raceResult.find((r: any) => r.playerCode === code);
-    if (!row) continue;
-    const race = resource.slice("result/".length);
-    const entry = readRaw(demo.db, `program/${race}`).playerList.find((p: any) => p.playerCode === code);
-    const ranks: number[] = grandNoteList
-      .toSorted((a: any, b: any) => a.lapNo - b.lapNo)
-      .flatMap((lap: any) => lap.rankList.filter((r: any) => Number(r.carNo) === row.carNo).map((r: any) => r.rank));
-    runs.set(race, {
-      place: Number(race.split("/")[0]),
-      date: race.split("/")[1]!,
-      track: readRaw(demo.db, `info/${race}`).raceSituationCode,
-      counted: counted(row),
-      handicap: entry.handicap,
-      ranks,
-      full: ranks.length === grandNoteList.length,
-    });
-  }
-
+  const runs = runsOf(code);
   const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
   const paced = [...runs.values()].filter((r) => r.counted && r.ranks?.length);
   const handicaps = [...new Set(paced.map((r) => r.handicap!))].sort((a, b) => a - b);
@@ -318,6 +384,71 @@ test("選手の成績は、絞っても戦績の行と合い、レース運び�
     await app.click(".filter button", "条件を消す");
     await check("条件を消した後", () => true);
   }
+});
+
+test("2人の比較は、保存した応答から数えた回数と同じ", async () => {
+  await openRace(12);
+  // いちばん多く同じレースに乗った2人を、対戦成績の表から開く
+  const players: { code: string; name: string; runs: Map<string, Run> }[] = readRaw(demo.db, `program/3/${day}/12`).playerList.map(
+    (p: any) => ({ code: p.playerCode, name: name(p.playerName), runs: runsOf(p.playerCode) }),
+  );
+  const shared = (pair: typeof players, test: (run: Run) => boolean) => {
+    const [mine, theirs] = pair.map((p) => new Map([...p.runs].filter(([, r]) => r.counted && test(r))));
+    return [...mine!].filter(([race]) => theirs!.has(race)).map(([race, r]) => [race, r.order, theirs!.get(race)!.order] as const);
+  };
+  const pairs = players.flatMap((a, row) => players.flatMap((b, column) => (a === b ? [] : [{ pair: [a, b], row, column }])));
+  const { pair, row, column } = pairs.toSorted((a, b) => shared(b.pair, () => true).length - shared(a.pair, () => true).length)[0]!;
+  await app.js(`{
+    const table = [...document.querySelectorAll("table.versus")].find((e) => e.checkVisibility());
+    table.tBodies[0].rows[${row}].cells[${column + 2}].querySelector("button").click();
+  }`);
+  await app.until(".content h2", `${pair[0]!.name} と ${pair[1]!.name}`);
+
+  const check = async (test: (run: Run) => boolean) => {
+    const met = shared(pair, test);
+    const finished = met.filter(([, a, b]) => a && b) as [string, number, number][];
+    const [ahead, behind] = [finished.filter(([, a, b]) => a < b).length, finished.filter(([, a, b]) => a > b).length];
+    await app.until(
+      ".content p",
+      `${met.length} 走のうち、2人とも完走したのは ${finished.length} 走です。先着は ${pair[0]!.name} が ${ahead} 回、${pair[1]!.name} が ${behind} 回`,
+    );
+    const counted = pair.map((p) => [...p.runs.values()].filter((r) => r.counted && test(r)));
+    assert.deepEqual((await app.cells("table.compare"))[0], ["出走", ...counted.map((runs) => `${runs.length}`)]);
+    assert.equal((await app.cells("table.met")).length, met.length);
+    // 走路状態ごとに、2人を上下に並べる。片方だけが走った状態も出す
+    const tracks = [...new Set(counted.flat().map((r) => r.track))].sort((a, b) => a - b);
+    assert.deepEqual(
+      (await app.cells("table.tracks")).map((r) => r.slice(-9, -7)),
+      tracks.flatMap((track) => pair.map((p, i) => [p.name, `${counted[i]!.filter((r) => r.track === track).length}`])),
+    );
+    return met.length;
+  };
+  const all = await check(() => true);
+  await app.fill("[aria-label='戦績の場']", "3");
+  assert.ok((await check((r) => r.place === 3)) < all, "場で減らない");
+  await app.click(".filter button", "条件を消す");
+  await check(() => true);
+
+  // 一覧で選ぶと相手が替わり、名前を押すと1人の画面に戻る
+  const other = players.find((p) => !pair.includes(p))!;
+  await app.click("aside button.item", other.name);
+  await app.until(".content h2", `${pair[0]!.name} と ${other.name}`);
+  // ほかの画面へ行って戻っても、選び直した2人のまま
+  await app.click("button.tab", "本日の開催");
+  await app.click("button.tab", "選手");
+  await app.until(".content h2", `${pair[0]!.name} と ${other.name}`);
+  await app.click("table.compare button", pair[0]!.name);
+  await app.until("button", "ほかの選手と比べる");
+  await app.click(".content button", "ほかの選手と比べる");
+  await app.click(".content [role='status'] button", "やめる");
+  await app.click("aside button.item", other.name);
+  await app.until("button", "ほかの選手と比べる");
+  assert.equal(await app.text(".content h2").then((title) => title.startsWith(other.name)), true);
+  await app.click(".content button", "ほかの選手と比べる");
+  await app.click("aside button.item", pair[1]!.name);
+  await app.until(".content h2", `${other.name} と ${pair[1]!.name}`);
+  await app.click("button", "比べるのをやめる");
+  await app.until("button", "ほかの選手と比べる");
 });
 
 test("検索で見つけたレースを開ける", async () => {
@@ -402,4 +533,17 @@ test("ボタンを押していないので、1件も送っていない。画面�
   const status = await app.js(`window.__TAURI_INTERNALS__.invoke("collector_status")`);
   assert.equal(status.sentToday, 0);
   assert.deepEqual(app.errors, []);
+});
+
+test("閉じたときの窓の大きさと位置で、次も開く", async () => {
+  const file = demo.db.replace(/\.db$/, ".window.json");
+  await app.quit();
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  const wanted = { ...saved.main, x: saved.main.x + 30, y: saved.main.y + 20, width: saved.main.width - 60, height: saved.main.height - 40 };
+  fs.writeFileSync(file, JSON.stringify({ ...saved, main: wanted }));
+  app = await openApp(demo);
+  const ask = (what: string) => app.js(`window.__TAURI_INTERNALS__.invoke("plugin:window|${what}", { label: "main" })`);
+  const [position, size] = [await ask("outer_position"), await ask("inner_size")];
+  assert.deepEqual([position.x, position.y, size.width, size.height], [wanted.x, wanted.y, wanted.width, wanted.height]);
+  assert.equal(await ask("is_visible"), true);
 });

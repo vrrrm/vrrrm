@@ -9,6 +9,7 @@ mod settings;
 mod state;
 mod update;
 mod view;
+mod window;
 
 use state::AppState;
 use std::{error::Error, path::PathBuf};
@@ -45,7 +46,9 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(window::plugin())
         .setup(|app| {
+            window::show(app);
             app.manage(AppState::open(&database_path(app)?));
             alert::start(app.handle().clone());
             Ok(())
@@ -56,12 +59,14 @@ fn main() {
             view::odds_gaps,
             view::day,
             view::race,
+            view::open_result_page,
             view::odds_history,
             view::set_memo,
             view::set_player_memo,
             view::memos,
             view::players,
             view::player,
+            view::compare,
             view::set_favorite,
             view::search_choices,
             view::search,

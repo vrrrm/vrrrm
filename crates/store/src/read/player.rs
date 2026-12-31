@@ -238,20 +238,7 @@ impl Store {
         filter: &RunFilter,
         rows: Option<usize>,
     ) -> Result<Option<PlayerDetail>, StoreError> {
-        let player = self
-            .conn
-            .prepare_cached(&format!("{ROWS} WHERE c.player_code = ?1"))?
-            .query_row([code], player_row)
-            .optional()?;
-        let Some(player) = player else { return Ok(None) };
-        let handicaps = self
-            .conn
-            .prepare_cached(
-                "SELECT DISTINCT handicap_m FROM entries JOIN results USING (race_id, car_no)
-                  WHERE entries.player_code = ?1 AND handicap_m IS NOT NULL ORDER BY 1",
-            )?
-            .query_map([code], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
+        let Some(player) = self.player_row(code)? else { return Ok(None) };
         Ok(Some(PlayerDetail {
             player,
             stats: self.player_stats(code, filter)?,
@@ -260,10 +247,28 @@ impl Store {
             by_track: self.track_stats(code, filter)?,
             pace: self.pace_stats(code, filter)?,
             history: self.history(code, filter, rows)?,
-            handicaps,
+            handicaps: self.handicaps(code)?,
             profile: self.profile(code)?,
             memo: self.player_memo(code)?,
         }))
+    }
+
+    pub(super) fn player_row(&self, code: &str) -> Result<Option<PlayerRow>, StoreError> {
+        Ok(self
+            .conn
+            .prepare_cached(&format!("{ROWS} WHERE c.player_code = ?1"))?
+            .query_row([code], player_row)
+            .optional()?)
+    }
+
+    /// 集めたレースで付いたことのあるハンデ
+    pub(super) fn handicaps(&self, code: &str) -> Result<Vec<i64>, StoreError> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT DISTINCT handicap_m FROM entries JOIN results USING (race_id, car_no)
+              WHERE entries.player_code = ?1 AND handicap_m IS NOT NULL ORDER BY 1",
+        )?;
+        let rows = stmt.query_map([code], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// 条件に合う走を読む。どの集計も戦績も、ここから選んだ同じ走を使う
@@ -324,7 +329,7 @@ impl Store {
         })
     }
 
-    fn track_stats(&self, code: &str, filter: &RunFilter) -> Result<Vec<TrackStats>, StoreError> {
+    pub(super) fn track_stats(&self, code: &str, filter: &RunFilter) -> Result<Vec<TrackStats>, StoreError> {
         let select = format!(
             "SELECT track, {TALLY}, AVG(trial_ms), AVG(race_ms), AVG(st_ms), AVG(race_ms - trial_ms)
                FROM runs WHERE {COUNTED} GROUP BY track ORDER BY track IS NULL, track"
@@ -345,7 +350,7 @@ impl Store {
     }
 
     /// `lap_no` の最後は周ではなく、ゴール線の通過順
-    fn pace_stats(&self, code: &str, filter: &RunFilter) -> Result<Vec<PaceStats>, StoreError> {
+    pub(super) fn pace_stats(&self, code: &str, filter: &RunFilter) -> Result<Vec<PaceStats>, StoreError> {
         let select = format!(
             "SELECT handicap, COUNT(*), AVG(first), AVG(first - goal), SUM(led), SUM(laps) FROM (
                 SELECT handicap,
@@ -371,7 +376,12 @@ impl Store {
         })
     }
 
-    fn history(&self, code: &str, filter: &RunFilter, limit: Option<usize>) -> Result<History, StoreError> {
+    pub(super) fn history(
+        &self,
+        code: &str,
+        filter: &RunFilter,
+        limit: Option<usize>,
+    ) -> Result<History, StoreError> {
         let mut total = 0;
         // SQLite では、負の数は「すべて」
         let limit = limit.map_or(-1, |n| i64::try_from(n).unwrap_or(-1));

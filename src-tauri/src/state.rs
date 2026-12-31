@@ -104,7 +104,7 @@ fn start_collector(path: &Path) -> Result<Collector, Box<dyn Error>> {
 }
 
 /// 開発版だけは、環境変数で自分の PC の中の偽サーバーに向けられる
-fn site() -> Result<String, String> {
+pub fn site() -> Result<String, String> {
     match std::env::var("AUTORACE_SITE") {
         Ok(url) if cfg!(debug_assertions) => {
             // 書き間違いで本物のサイトに送らないよう、合わなければ始めない

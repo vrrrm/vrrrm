@@ -34,6 +34,19 @@ pub(crate) fn request_for(resource: &Resource) -> Request {
     }
 }
 
+/// 人がブラウザで見る、結果のページ。ここからは送らず、場所だけを返す
+pub fn result_page(site: &str, race: &RaceKey) -> Option<String> {
+    let place = match race.place {
+        2 => "kawaguchi",
+        3 => "isesaki",
+        4 => "hamamatsu",
+        5 => "iizuka",
+        6 => "sanyou",
+        _ => return None,
+    };
+    Some(format!("{site}/race_info/RaceResult/{place}/{}_{}", race.date, race.race_no))
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum Answer {
     Body(Value),
@@ -71,6 +84,18 @@ mod tests {
         assert_eq!(r.path, "/race_info/RaceResult");
         assert_eq!(r.body, Some(json!({"placeCode": 3, "raceDate": "2026-12-26", "raceNo": 7})));
         assert_eq!(request_for(&Resource::HoldToday).body, None);
+    }
+
+    /// 2026-12-26 の伊勢崎 12R は、実際に開いて確かめた
+    #[test]
+    fn result_pages_are_addressed_by_place_date_and_race() {
+        let race = |place| RaceKey::new(place, "2026-12-26".parse().unwrap(), 12).unwrap();
+        assert_eq!(
+            result_page(crate::SITE, &race(3)).unwrap(),
+            "https://autorace.jp/race_info/RaceResult/isesaki/2026-12-26_12"
+        );
+        let place = |code| result_page("", &race(code)).unwrap().split('/').nth(3).unwrap().to_owned();
+        assert_eq!([2, 3, 4, 5, 6].map(place), ["kawaguchi", "isesaki", "hamamatsu", "iizuka", "sanyou"]);
     }
 
     #[test]

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AlertErrors, Deadline, useAlerts } from "../alerts";
-import { api, type OddsView, type RaceDetail, type Weather } from "../api";
+import { api, type OddsHistory, type OddsView, type RaceDetail, type Weather } from "../api";
 import { Car, ErrorText, FetchButton, PlayerLink } from "../components";
 import {
   betName,
@@ -29,24 +29,96 @@ interface Props {
   raceNo: number;
 }
 
-export default function RacePane({ place, date, raceNo }: Props) {
-  const { revision } = useShared();
+interface BetProps {
+  /** 選んだ賭式。レースを移っても残す */
+  tab: string;
+  onTab: (bet: string) => void;
+}
+
+interface Shown {
+  odds: OddsView["bets"][number] | undefined;
+  bet: string;
+  history?: OddsHistory;
+  /** 推移を読めなかった理由 */
+  historyError?: string;
+}
+
+/** 選んだ賭式のオッズと、その推移。選んだ賭式のオッズがないレースでは、ある賭式を出す */
+async function loadOdds({ place, date, raceNo }: Props, detail: RaceDetail, tab: string): Promise<Shown> {
+  const odds = detail.odds?.bets.find((b) => b.betType === tab) ?? detail.odds?.bets[0];
+  const bet = odds?.betType ?? "tns";
+  // 単勝はレースと一緒に届く。ほかの賭式は、保存した応答をすべて読む
+  if (bet === "tns") return { odds, bet, history: detail.oddsHistory };
+  try {
+    return { odds, bet, history: await api.oddsHistory(place, date, raceNo, bet) };
+  } catch (e) {
+    return { odds, bet, historyError: String(e) };
+  }
+}
+
+export default function RacePane({ tab, onTab, ...race }: Props & BetProps) {
+  const { revision, imports } = useShared();
+  const wanted = `${race.place}/${race.date}/${race.raceNo}`;
+  // 移った先が読めるまでは、前のレースを出しておく。推移のグラフは、後から出ると下がずれるので、一緒に読む
+  const { data, error } = useQuery(
+    `${wanted}/${tab}`,
+    async () => {
+      const detail = await api.race(race.place, race.date, race.raceNo);
+      return detail && { race, imports, detail, shown: await loadOdds(race, detail, tab) };
+    },
+    { revision, keep: true },
+  );
+  // レースを移るか、メモを取り込んだら、読んだ内容で開き直す
+  const id = data && [...Object.values(data.race), data.imports].join("/");
+  const box = useRef<HTMLDivElement>(null);
+  const seen = useRef<Seen>(null);
+  useLayoutEffect(() => {
+    seen.current = findSeen(box.current);
+  }, [wanted]);
+  useLayoutEffect(() => {
+    if (box.current && seen.current) keepSeen(box.current, seen.current);
+    seen.current = null;
+  }, [id]);
+  if (error) return <ErrorText>{error}</ErrorText>;
+  if (data === undefined) return null;
+  if (data === null) return <p>このレースのデータはありません。</p>;
+  return (
+    <div className="race" ref={box}>
+      <Race key={id} {...data.race} detail={data.detail} {...data.shown} onTab={onTab} />
+    </div>
+  );
+}
+
+/** 見ている部分の見出しと、画面の中での高さ */
+interface Seen {
+  title: string | null;
+  top: number;
+}
+
+const TITLES = "h4, figcaption";
+
+/** レースの並びのすぐ下にある部分。見出しがまだ下にあれば `null` */
+function findSeen(box: HTMLElement | null): Seen | null {
+  const edge = (box?.closest(".content")?.getBoundingClientRect().top ?? 0) + 120;
+  const titles = [...(box?.querySelectorAll(TITLES) ?? [])];
+  const last = titles.findLast((title) => title.getBoundingClientRect().top <= edge);
+  return last ? { title: last.textContent, top: last.getBoundingClientRect().top } : null;
+}
+
+/** 表の長さはレースごとに違うので、同じ見出しを同じ高さに戻す。なければ動かさない */
+function keepSeen(box: HTMLElement, { title, top }: Seen) {
+  const same = [...box.querySelectorAll(TITLES)].find((e) => e.textContent === title);
+  if (same) box.closest(".content")?.scrollBy(0, same.getBoundingClientRect().top - top);
+}
+
+interface RaceProps extends Props, Shown, Pick<BetProps, "onTab"> {
+  detail: RaceDetail;
+}
+
+function Race({ place, date, raceNo, detail: r, odds, bet, history, historyError, onTab }: RaceProps) {
   const key = `${place}/${date}/${raceNo}`;
-  const { data: r, error } = useQuery(key, () => api.race(place, date, raceNo), { revision });
-  const [tab, setTab] = useState("tns");
   /** 賭式ごとに、推移に出すと選んだ買い目。なければ人気の上位 */
   const [picked, setPicked] = useState<Record<string, string[]>>({});
-  const odds = r?.odds?.bets.find((b) => b.betType === tab) ?? r?.odds?.bets[0];
-  const bet = odds?.betType ?? "tns";
-  // 単勝はレースと一緒に届く。ほかの賭式は、開いたときに保存した応答をすべて読む
-  const other = useQuery(
-    r && bet !== "tns" ? `${key}/${bet}` : null,
-    () => api.oddsHistory(place, date, raceNo, bet),
-    { revision },
-  );
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (r === undefined) return null;
-  if (r === null) return <p>このレースのデータはありません。</p>;
 
   const facts = [
     r.raceName,
@@ -60,7 +132,6 @@ export default function RacePane({ place, date, raceNo }: Props) {
   const shown = few
     ? (odds?.odds ?? []).map((o) => comboKey(o.cars))
     : (picked[bet] ?? ranking.slice(0, SHOWN));
-  const history = bet === "tns" ? r.oddsHistory : other.data;
   const jobs = ["info", "program", "result", "odds"].map((kind) => `${kind}/${key}`);
   return (
     <>
@@ -75,6 +146,7 @@ export default function RacePane({ place, date, raceNo }: Props) {
         >
           このレースを取り直す
         </FetchButton>
+        {r.results.length > 0 && <OfficialPage place={place} date={date} raceNo={raceNo} />}
       </div>
       <RaceDeadline place={place} date={date} raceNo={raceNo} time={r.voteCloseTime} checkedAt={r.timesCheckedAt} />
       <WeatherLine label="発走時" weather={r.atStart} />
@@ -98,20 +170,37 @@ export default function RacePane({ place, date, raceNo }: Props) {
         <Odds
           odds={r.odds}
           bet={odds}
-          onTab={setTab}
+          onTab={onTab}
           jobs={[`odds/${key}`]}
           onFetch={() => api.fetchOdds(place, date, raceNo)}
           shown={few ? null : shown}
           onShow={(next) => setPicked((now) => ({ ...now, [bet]: next }))}
         />
       </div>
-      <ErrorText>{other.error}</ErrorText>
+      <ErrorText>{historyError}</ErrorText>
       {history && <OddsChart key={bet} bet={bet} history={history} shown={shown} top={ranking[0]} />}
       <h4>出走表</h4>
       {r.entries.length > 0 ? <Entries rows={r.entries} /> : <p className="muted">出走表はまだありません。</p>}
       <EntryForms entries={r.entries} />
       <VersusTable entries={r.entries} versus={r.versus} />
       <Memo memo={r.memo ?? ""} onSave={(text) => api.setMemo(place, date, raceNo, text)} />
+    </>
+  );
+}
+
+/** アプリは何も送らず、普段のブラウザに開いてもらう */
+function OfficialPage({ place, date, raceNo }: Props) {
+  const [error, setError] = useState<string | null>(null);
+  const open = () => {
+    setError(null);
+    api.openResultPage(place, date, raceNo).catch((e) => setError(String(e)));
+  };
+  return (
+    <>
+      <button type="button" onClick={open} title="普段のブラウザで開きます。試走とレースの動画のボタンもあります">
+        公式の結果のページを開く
+      </button>
+      <ErrorText>{error}</ErrorText>
     </>
   );
 }

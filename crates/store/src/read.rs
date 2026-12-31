@@ -1,5 +1,6 @@
 //! 画面に出す内容を読む。ここの型から TypeScript の型も作る(`cargo test` が `src/generated` に書き出す)。
 
+mod compare;
 mod days;
 mod memo;
 mod player;
@@ -7,6 +8,7 @@ mod race;
 mod search;
 mod times;
 
+pub use compare::{Compared, Comparison};
 pub use days::{ComingRow, DayDetail, DayKey, DayPage, DayRow, FavoriteRun, LiveMeeting, RaceTab, TodayView};
 pub use memo::{MemoPage, PlayerMemoRow, RaceMemoRow};
 pub use player::{

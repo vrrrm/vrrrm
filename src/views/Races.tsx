@@ -1,23 +1,22 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, type DayDetail, type DayRow, type RaceRef } from "../api";
 import { ErrorText, FetchButton } from "../components";
 import { dayLabel, hasAllResults, meetingName, missingOdds, PLACES, placeName, progressLabel } from "../format";
-import { useQuery, useShared } from "../hooks";
+import { useArrows, useQuery, useShared } from "../hooks";
 import RacePane from "./RacePane";
 
 const PAGE = 100;
 
-export default function Races({ selected }: { selected: RaceRef | null }) {
+interface Props {
+  race: RaceRef | null;
+  onSelect: (race: RaceRef) => void;
+}
+
+export default function Races({ race, onSelect }: Props) {
   const { revision } = useShared();
-  const [race, setRace] = useState(selected);
   const [place, setPlace] = useState<number | null>(null);
   const [limit, setLimit] = useState(PAGE);
   const { data, error } = useQuery(`${place}/${limit}`, () => api.days(place, limit), { revision, keep: true });
-
-  // ほかの画面から開かれたとき
-  useEffect(() => {
-    if (selected) setRace(selected);
-  }, [selected]);
 
   const byDate = Map.groupBy(data?.days ?? [], (d) => d.date);
   return (
@@ -53,7 +52,7 @@ export default function Races({ selected }: { selected: RaceRef | null }) {
           </div>
         </details>
         <ErrorText>{error}</ErrorText>
-        <OddsGaps place={place} race={race} onSelect={setRace} />
+        <OddsGaps place={place} race={race} onSelect={onSelect} />
         {data?.days.length === 0 && (
           <p className="muted">
             まだ開催がありません。「最近の開催の一覧を取る」か「データ収集」から集めてください。
@@ -67,7 +66,7 @@ export default function Races({ selected }: { selected: RaceRef | null }) {
                 key={d.place}
                 day={d}
                 current={race?.place === d.place && race?.date === d.date}
-                onClick={() => setRace({ place: d.place, date: d.date })}
+                onClick={() => onSelect({ place: d.place, date: d.date })}
               />
             ))}
           </div>
@@ -80,7 +79,7 @@ export default function Races({ selected }: { selected: RaceRef | null }) {
       </aside>
       <div className="content">
         {race ? (
-          <DayPane race={race} onSelect={setRace} />
+          <DayPane race={race} onSelect={onSelect} />
         ) : (
           <p className="muted">左の一覧から開催日を選んでください。</p>
         )}
@@ -133,9 +132,15 @@ function DayButton({ day: d, current, onClick }: { day: DayRow; current: boolean
 }
 
 function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) => void }) {
-  const { revision, imports } = useShared();
+  const { revision } = useShared();
+  const [bet, setBet] = useState("tns");
   const { data, error } = useQuery(`${race.place}/${race.date}`, () => api.day(race.place, race.date), { revision });
   const raceNo = race.raceNo ?? data?.races[0]?.raceNo;
+  const at = data?.races.findIndex((r) => r.raceNo === raceNo) ?? -1;
+  const before = data?.races[at - 1]?.raceNo;
+  const after = at < 0 ? undefined : data?.races[at + 1]?.raceNo;
+  const open = (to: number | undefined) => to !== undefined && onSelect({ place: race.place, date: race.date, raceNo: to });
+  useArrows(() => open(before), () => open(after));
   const move = (to: DayDetail["prev"], label: string) => (
     <button
       type="button"
@@ -160,27 +165,28 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
       <ErrorText>{error}</ErrorText>
       {data === null && <p>この日のデータはありません。</p>}
       {data && <CollectDay day={data.day} />}
-      <div className="chips">
+      <div className="chips races">
+        <button type="button" disabled={before === undefined} title="← キーでも移れます" onClick={() => open(before)}>
+          ← 前のレース
+        </button>
         {data?.races.map((r) => (
           <button
             key={r.raceNo}
             type="button"
             aria-current={r.raceNo === raceNo || undefined}
             title={[r.startTime, r.raceName, r.hasMemo && "(メモあり)"].filter(Boolean).join(" ")}
-            onClick={() => onSelect({ ...race, raceNo: r.raceNo })}
+            onClick={() => open(r.raceNo)}
           >
             {r.raceNo}R
             {r.hasMemo && <span className="memo-mark" role="img" aria-label="メモあり" />}
           </button>
         ))}
+        <button type="button" disabled={after === undefined} title="→ キーでも移れます" onClick={() => open(after)}>
+          次のレース →
+        </button>
       </div>
       {data && raceNo !== undefined && (
-        <RacePane
-          key={`${race.place}/${race.date}/${raceNo}/${imports}`}
-          place={race.place}
-          date={race.date}
-          raceNo={raceNo}
-        />
+        <RacePane place={race.place} date={race.date} raceNo={raceNo} tab={bet} onTab={setBet} />
       )}
     </>
   );

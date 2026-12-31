@@ -618,6 +618,69 @@ fn player_stats_and_history_share_the_same_runs() {
 }
 
 #[test]
+fn two_players_are_compared_under_the_same_filter() {
+    let mut s = store();
+    let q = RunFilter::default;
+    let read = |s: &Store, codes: [&str; 2], f: RunFilter| {
+        let c = s.compare(codes, &f).unwrap().unwrap();
+        for (side, code) in c.sides.iter().zip(codes) {
+            let alone = s.player(code, &f, None).unwrap().unwrap();
+            assert_eq!(side.player, alone.player);
+            assert_eq!(
+                (&side.stats, &side.by_track, &side.pace),
+                (&alone.stats, &alone.by_track, &alone.pace)
+            );
+        }
+        let met = c.met.iter().map(|[a, b]| {
+            assert_eq!((a.place, &a.date, a.race_no), (b.place, &b.date, b.race_no));
+            (a.date[5..].to_owned(), a.finish_order, b.finish_order)
+        });
+        (met.collect::<Vec<_>>(), c.ahead, c.tied)
+    };
+    let run = |d: &str, a, b| (d.to_owned(), a, b);
+    // 12/26 は 0004 が1着で 0005 が2着。12/25 は同じ着で、10/01 は2人とも事故
+    let all = vec![run("12-26", Some(1), Some(2)), run("12-25", Some(4), Some(4)), run("10-01", None, None)];
+    assert_eq!(read(&s, ["0004", "0005"], q()), (all.clone(), [1, 0], 1), "事故のレースは、先着に数えない");
+    let turned = vec![run("12-26", Some(2), Some(1)), all[1].clone(), all[2].clone()];
+    assert_eq!(read(&s, ["0005", "0004"], q()), (turned, [0, 1], 1));
+
+    let early = RunFilter { to: Some("2026-12-25".into()), ..q() };
+    assert_eq!(read(&s, ["0004", "0005"], early), (all[1..].to_vec(), [0, 0], 1));
+    // ハンデは 0002 が 0m、0004 と 0005 が 10m。2人とも条件に合うレースだけを出す
+    let ten = || RunFilter { handicap: Some(10), ..q() };
+    assert_eq!(read(&s, ["0004", "0005"], ten()), (all[..1].to_vec(), [1, 0], 0));
+    for codes in [["0004", "0002"], ["0002", "0004"]] {
+        assert_eq!(read(&s, codes, ten()), (vec![], [0, 0], 0), "{codes:?}");
+    }
+    assert_eq!(s.compare(["0004", "0002"], &ten()).unwrap().unwrap().handicaps, [0, 10], "選択肢は2人分");
+
+    // 片方だけが事故でも、先着に数えない
+    let race = key(3, 26, 2);
+    let mut result = fixtures::result(&race);
+    fixtures::add_accident(&mut result, 0);
+    s.ingest(&Resource::Result(race), &result, later()).unwrap();
+    let (met, ahead, tied) = read(&s, ["0004", "0005"], q());
+    assert_eq!((met.len(), &met[0], ahead, tied), (4, &run("12-26", None, Some(2)), [1, 0], 1));
+    // 片方が欠車なら、同じレースに乗っていない
+    result["raceResult"][0]["accidentName"] = json!("欠車");
+    s.ingest(&Resource::Result(race), &result, later()).unwrap();
+    for codes in [["0004", "0005"], ["0005", "0004"]] {
+        assert_eq!(read(&s, codes, q()).0.len(), 3, "{codes:?}");
+    }
+    // 同じ日の同じ番号のレースでも、場が違えば別のレース
+    for (race, other) in [(key(2, 24, 1), "0005"), (key(3, 24, 1), "0004")] {
+        let without = |body: Value| serde_json::from_str(&body.to_string().replace(other, "0095")).unwrap();
+        s.ingest(&Resource::Program(race), &without(fixtures::program(&race)), later()).unwrap();
+        s.ingest(&Resource::Result(race), &without(fixtures::result(&race)), later()).unwrap();
+    }
+    assert_eq!(s.compare(["0004", "0005"], &q()).unwrap().unwrap().sides.map(|c| c.stats.runs), [6, 5]);
+    assert_eq!(read(&s, ["0004", "0005"], q()).0.len(), 3);
+
+    assert_eq!(s.compare(["0004", "0000"], &q()).unwrap(), None);
+    assert_eq!(s.compare(["0000", "0004"], &q()).unwrap(), None);
+}
+
+#[test]
 fn every_run_can_be_listed() {
     let mut s = store();
     let race = key(3, 26, 3);

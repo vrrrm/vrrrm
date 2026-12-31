@@ -4,7 +4,7 @@ import About from "./About";
 import { AlertsProvider } from "./alerts";
 import type { RaceRef } from "./api";
 import { ErrorText } from "./components";
-import { LinksContext, SharedProvider, useShared } from "./hooks";
+import { LinksContext, type PlayerRef, SharedProvider, useShared } from "./hooks";
 import { AppVersion, UpdateBanner, useUpdates } from "./update";
 import Collect, { STATES } from "./views/Collect";
 import Players from "./views/Players";
@@ -27,15 +27,15 @@ type Tab = (typeof TABS)[number][0];
 export default function App() {
   const [tab, setTab] = useState<Tab>("today");
   const [race, setRace] = useState<RaceRef | null>(null);
-  const [player, setPlayer] = useState<string | null>(null);
+  const [player, setPlayer] = useState<PlayerRef | null>(null);
   const updates = useUpdates();
 
   const openRace = useCallback((next: RaceRef) => {
     setRace(next);
     setTab("races");
   }, []);
-  const openPlayer = useCallback((code: string) => {
-    setPlayer(code);
+  const openPlayer = useCallback((code: string, rival?: string) => {
+    setPlayer({ code, rival });
     setTab("players");
   }, []);
   // 締切前の通知を押したとき
@@ -48,8 +48,8 @@ export default function App() {
 
   const views: Record<Tab, React.ReactNode> = {
     today: <Today />,
-    races: <Races selected={race} />,
-    players: <Players selected={player} />,
+    races: <Races race={race} onSelect={setRace} />,
+    players: <Players player={player} onSelect={setPlayer} />,
     search: <Search />,
     collect: <Collect />,
     settings: <Settings version={<AppVersion {...updates} />} />,

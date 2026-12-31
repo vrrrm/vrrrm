@@ -248,6 +248,16 @@ table + h3,
   margin: 1rem 1.25rem 0;
 }
 
+/* 下まで見ていても、どのレースかが分かり、前後へ移れるようにする */
+.chips.races {
+  position: sticky;
+  top: -1rem;
+  z-index: 1;
+  margin: 0;
+  padding: 0.6rem 0;
+  background: var(--page);
+}
+
 /* メモのあるレースの印 */
 .memo-mark {
   display: inline-block;
@@ -445,6 +455,11 @@ thead th {
   top: 0;
 }
 
+/* レースの表は短いので、見出しは固定しない。レースの並びの下に重なるのも防ぐ */
+.race table:not(.odds) thead th {
+  position: static;
+}
+
 /* 見出しが2段の表。8行しかないので、見出しは固定しない */
 .grouped thead th {
   position: static;
@@ -467,8 +482,14 @@ td.memo {
   overflow-wrap: anywhere;
 }
 
-.versus .better {
+.versus .better,
+.versus .better button {
   font-weight: 700;
+}
+
+table.compare {
+  width: auto;
+  min-width: 26rem;
 }
 
 .versus .self {
