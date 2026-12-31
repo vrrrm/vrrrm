@@ -50,8 +50,12 @@ export function meetingName(title: string): string {
 export const seconds = (ms: number | null, digits: 2 | 3) => (ms === null ? "" : (ms / 1000).toFixed(digits));
 
 /** 上げ下げの分かる数。"+1.5" "-0.3" */
-export const signed = (value: number | null) =>
-  value === null ? "-" : `${value > 0 && value.toFixed(1) !== "0.0" ? "+" : ""}${value.toFixed(1).replace(/^-0\.0$/, "0.0")}`;
+export function signed(value: number | null): string {
+  if (value === null) return "-";
+  const text = value.toFixed(1);
+  if (Number(text) === 0) return "0.0";
+  return value > 0 ? `+${text}` : text;
+}
 
 /** 入力欄の文字。空欄は条件にしない */
 export const numberOf = (text: string) => (text === "" ? undefined : Number(text));

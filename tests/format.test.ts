@@ -16,6 +16,7 @@ import {
   placeName,
   rate,
   seconds,
+  signed,
   tightName,
   timeLabel,
   trackLabel,
@@ -134,4 +135,8 @@ test("形の分からない応答でも、読めた値だけを拾う", () => {
   assert.equal(pick(body, "a.b.c"), undefined);
   assert.deepEqual(pickList(body, "a.list"), [1]);
   assert.deepEqual(pickList(body, "a.b"), []);
+});
+
+test("上げ下げには符号を付け、丸めて 0 なら付けない", () => {
+  assert.deepEqual([2.5, -1.2, 0, 0.04, -0.04, null].map(signed), ["+2.5", "-1.2", "0.0", "0.0", "0.0", "-"]);
 });
