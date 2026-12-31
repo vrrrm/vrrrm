@@ -69,8 +69,14 @@ button.tab[aria-current] {
   font-weight: 600;
 }
 
-button.status {
+header .end {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
   margin-left: auto;
+}
+
+button.status {
   border-radius: 99px;
 }
 
@@ -96,6 +102,31 @@ dialog {
   border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
+}
+
+dialog.about {
+  width: min(46rem, 90vw);
+}
+
+dialog.about .heading {
+  justify-content: space-between;
+}
+
+.url {
+  user-select: all;
+}
+
+pre {
+  max-height: min(15rem, 26vh);
+  margin: 0.4rem 0 1rem;
+  padding: 0.6rem 0.8rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--page);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 dialog progress {

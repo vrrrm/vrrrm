@@ -1,4 +1,5 @@
 import { Activity, useCallback, useMemo, useState } from "react";
+import About from "./About";
 import type { RaceRef } from "./api";
 import { ErrorText } from "./components";
 import { LinksContext, SharedProvider, useShared } from "./hooks";
@@ -65,7 +66,10 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <CollectorChip onClick={openCollect} />
+          <div className="end">
+            <CollectorChip onClick={openCollect} />
+            <About version={updates.info?.version} />
+          </div>
         </header>
         <Startup />
         <UpdateBanner {...updates} />

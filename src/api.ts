@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { AppInfo, CollectorStatus, Overview } from "./generated/app";
+import type { AppInfo, CollectorStatus, Licenses, Overview } from "./generated/app";
 import type {
   DayDetail,
   DayPage,
@@ -45,6 +45,8 @@ export const api = {
   pause: () => invoke<void>("collector_pause"),
   resume: () => invoke<void>("collector_resume"),
   clear: () => invoke<void>("collector_clear"),
+
+  licenses: () => invoke<Licenses>("licenses"),
 
   // アプリの更新。オートレースのサイトではなく、アプリの配信元につなぐ
   appInfo: () => invoke<AppInfo>("app_info"),

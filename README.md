@@ -99,8 +99,8 @@ Windows の「設定」→「アプリ」→「インストールされている
 
 ## 開発
 
-自分でビルドする方法とコードの構成は [docs/development.md](docs/development.md)、設計の理由は [docs/design.md](docs/design.md) にあります。
+自分でビルドする方法とコードの構成は [docs/development.md](docs/development.md)、設計の理由は [docs/design.md](docs/design.md)、これから作るものは [docs/roadmap.md](docs/roadmap.md) にあります。
 
 ## ライセンス
 
-[MIT](LICENSE)。組み込んでいる部品のライセンスは、インストール先のフォルダ(`%LOCALAPPDATA%\vrrrm`)の `THIRD-PARTY-LICENSES.txt` にあります。
+[MIT](LICENSE)。組み込んでいる部品のライセンスは、アプリの右上の「このアプリについて」で見られます。

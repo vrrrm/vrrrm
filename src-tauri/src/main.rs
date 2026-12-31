@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about;
 mod collect;
 mod state;
 mod update;
@@ -51,6 +52,7 @@ fn main() {
             collect::collector_pause,
             collect::collector_resume,
             collect::collector_clear,
+            about::licenses,
             update::app_info,
             update::update_check,
             update::update_install,

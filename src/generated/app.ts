@@ -26,6 +26,16 @@ waitSeconds: number, sentToday: number, dailyLimit: number, };
 
 export type Failure = { job: string, error: string, };
 
+export type Licenses = { 
+/**
+ * このアプリのライセンス
+ */
+app: string, 
+/**
+ * 組み込んでいる部品のライセンス。配布用に作った版にだけある
+ */
+parts: string | null, };
+
 export type Overview = { schemaVersion: number, rawResponses: number, races: number, players: number, };
 
 export type PanelState = "idle" | "running" | "paused" | "halted" | "unavailable";
