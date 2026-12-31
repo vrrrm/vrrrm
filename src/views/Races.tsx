@@ -133,7 +133,7 @@ function DayButton({ day: d, current, onClick }: { day: DayRow; current: boolean
 }
 
 function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) => void }) {
-  const { revision } = useShared();
+  const { revision, imports } = useShared();
   const { data, error } = useQuery(`${race.place}/${race.date}`, () => api.day(race.place, race.date), { revision });
   const raceNo = race.raceNo ?? data?.races[0]?.raceNo;
   const move = (to: DayDetail["prev"], label: string) => (
@@ -174,7 +174,12 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
         ))}
       </div>
       {data && raceNo !== undefined && (
-        <RacePane key={`${race.place}/${race.date}/${raceNo}`} place={race.place} date={race.date} raceNo={raceNo} />
+        <RacePane
+          key={`${race.place}/${race.date}/${raceNo}/${imports}`}
+          place={race.place}
+          date={race.date}
+          raceNo={raceNo}
+        />
       )}
     </>
   );

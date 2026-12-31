@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
+mod backup;
 mod collect;
 mod state;
 mod update;
@@ -24,6 +25,7 @@ fn database_path(app: &tauri::App) -> Result<PathBuf, Box<dyn Error>> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             app.manage(AppState::open(&database_path(app)?));
             Ok(())
@@ -53,6 +55,8 @@ fn main() {
             collect::collector_pause,
             collect::collector_resume,
             collect::collector_clear,
+            backup::export_user_data,
+            backup::import_user_data,
             about::licenses,
             update::app_info,
             update::update_check,

@@ -39,3 +39,5 @@ parts: string | null, };
 export type Overview = { schemaVersion: number, rawResponses: number, races: number, players: number, };
 
 export type PanelState = "idle" | "running" | "paused" | "halted" | "unavailable";
+
+export type SavedFile = { path: string, memos: number, favorites: number, };

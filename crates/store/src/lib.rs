@@ -1,5 +1,6 @@
 //! 原本と、そこから作る表を SQLite に保存する。
 
+mod backup;
 mod clock;
 mod derive;
 mod error;
@@ -10,6 +11,7 @@ mod raw;
 mod read;
 mod user;
 
+pub use backup::{Exported, Imported};
 pub use clock::jst_now;
 pub use error::StoreError;
 pub use parse::{RaceKey, Resource};

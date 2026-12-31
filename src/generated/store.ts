@@ -42,6 +42,19 @@ export type HistoryRow = { place: number, date: string, raceNo: number, finishOr
 collected: boolean, };
 
 /**
+ * 取り込んだ数
+ */
+export type Imported = { memosAdded: number, 
+/**
+ * ファイルのほうが新しかったので、置き換えたメモ
+ */
+memosUpdated: number, 
+/**
+ * 同じか、手元のほうが新しかったので、そのままにしたメモ
+ */
+memosKept: number, favoritesAdded: number, favoritesKept: number, };
+
+/**
  * 1台の、周回ごとの順位
  */
 export type LapLine = { carNo: number, 

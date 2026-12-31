@@ -10,4 +10,8 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("このデータベースは新しい版のアプリで作られています(版 {found}、対応は {supported} まで)")]
     TooNew { found: i64, supported: i64 },
+    #[error("このファイルは取り込めません: {0}")]
+    BadBackup(String),
+    #[error("このファイルは、新しい版のアプリで書き出されています。アプリを更新してから取り込んでください")]
+    NewBackup,
 }

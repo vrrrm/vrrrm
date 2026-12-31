@@ -10,6 +10,10 @@ interface Shared {
   revision: string;
   /** この画面でデータを書き換えたときに呼ぶ */
   touch: () => void;
+  /** 取り込んだ回数。変わったら、開いてあるメモも読み直す */
+  imports: number;
+  /** メモを外から書き換えたときに呼ぶ */
+  imported: () => void;
 }
 
 const SharedContext = createContext<Shared | null>(null);
@@ -18,6 +22,7 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<CollectorStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [writes, setWrites] = useState(0);
+  const [imports, setImports] = useState(0);
 
   const refresh = useCallback(async () => {
     try {
@@ -36,10 +41,11 @@ export function SharedProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const touch = useCallback(() => setWrites((n) => n + 1), []);
-  const revision = [status?.sentToday, status?.done, status?.failed, status?.queued, writes].join("/");
+  const imported = useCallback(() => setImports((n) => n + 1), []);
+  const revision = [status?.sentToday, status?.done, status?.failed, status?.queued, writes, imports].join("/");
   const value = useMemo(
-    () => ({ status, statusError, refresh, revision, touch }),
-    [status, statusError, refresh, revision, touch],
+    () => ({ status, statusError, refresh, revision, touch, imports, imported }),
+    [status, statusError, refresh, revision, touch, imports, imported],
   );
   return <SharedContext value={value}>{children}</SharedContext>;
 }

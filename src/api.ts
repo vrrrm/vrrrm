@@ -1,9 +1,10 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { AppInfo, CollectorStatus, Licenses, Overview } from "./generated/app";
+import type { AppInfo, CollectorStatus, Licenses, Overview, SavedFile } from "./generated/app";
 import type {
   DayDetail,
   DayPage,
   DayRow,
+  Imported,
   PlayerDetail,
   PlayerPage,
   RaceDetail,
@@ -37,6 +38,10 @@ export const api = {
   setMemo: (place: number, date: string, raceNo: number, memo: string) =>
     invoke<void>("set_memo", { place, date, raceNo, memo }),
   setFavorite: (code: string, on: boolean) => invoke<void>("set_favorite", { code, on }),
+
+  // メモとお気に入りの控え。場所を選ばずに閉じたら null
+  exportUserData: () => invoke<SavedFile | null>("export_user_data"),
+  importUserData: () => invoke<Imported | null>("import_user_data"),
 
   // 収集
   collectorStatus: () => invoke<CollectorStatus>("collector_status"),

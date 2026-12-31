@@ -1,4 +1,4 @@
-import type { DayRow } from "./api";
+import type { DayRow, Imported } from "./api";
 
 export const PLACES: readonly (readonly [number, string])[] = [
   [2, "川口"],
@@ -104,6 +104,21 @@ export function progressLabel(d: DayRow): string {
 /** 着順の欄。着がなければ、事故や欠車の名前 */
 export const finishLabel = (order: number | null, accident: string | null) =>
   order !== null ? String(order) : (accident ?? "着なし");
+
+/** 取り込んだ結果。0件のものは書かない */
+export function importLabel(d: Imported): string {
+  const memos = [
+    d.memosAdded && `${d.memosAdded} 件を追加`,
+    d.memosUpdated && `${d.memosUpdated} 件を新しい内容に更新`,
+    d.memosKept && `${d.memosKept} 件はそのまま`,
+  ].filter(Boolean);
+  const favorites = [
+    d.favoritesAdded && `${d.favoritesAdded} 人を追加`,
+    d.favoritesKept && `${d.favoritesKept} 人はそのまま`,
+  ].filter(Boolean);
+  const list = (label: string, items: unknown[]) => `${label}: ${items.join("、") || "なし"}`;
+  return `取り込みました。${list("メモ", memos)} / ${list("お気に入り", favorites)}`;
+}
 
 /** 収集の依頼(例: result/3/2026-12-26/1)を読める言葉にする */
 export function jobLabel(job: string): string {

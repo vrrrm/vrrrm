@@ -5,6 +5,7 @@ import {
   comboLabel,
   dayLabel,
   finishLabel,
+  importLabel,
   jobLabel,
   missingOdds,
   progressLabel,
@@ -98,6 +99,15 @@ test("集まり具合。結果がそろっても、オッズが欠けていれ�
   assert.equal(missingOdds({ ...day, odds: 9 }), 3);
   assert.equal(missingOdds({ ...day, finalRaceNo: null, races: 5, odds: 4 }), 1);
   assert.equal(missingOdds({ ...day, finalRaceNo: null, races: 5, odds: 6 }), 0);
+});
+
+test("取り込んだ結果を言葉にする", () => {
+  const none = { memosAdded: 0, memosUpdated: 0, memosKept: 0, favoritesAdded: 0, favoritesKept: 0 };
+  assert.equal(importLabel(none), "取り込みました。メモ: なし / お気に入り: なし");
+  assert.equal(
+    importLabel({ memosAdded: 2, memosUpdated: 1, memosKept: 3, favoritesAdded: 0, favoritesKept: 4 }),
+    "取り込みました。メモ: 2 件を追加、1 件を新しい内容に更新、3 件はそのまま / お気に入り: 4 人はそのまま",
+  );
 });
 
 test("割合", () => {
