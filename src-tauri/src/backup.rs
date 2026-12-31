@@ -21,7 +21,7 @@ pub struct SavedFile {
 /// 書き出したファイルの場所と数。選ばずに閉じたら `None`
 #[tauri::command(async)]
 pub fn export_user_data(window: WebviewWindow, state: State<'_, AppState>) -> Answer<Option<SavedFile>> {
-    let now = store::jst_now();
+    let now = crate::clock::now();
     let name = format!("vrrrm-メモとお気に入り-{}.json", now.date());
     let chosen = dialog(&window, "メモとお気に入りを書き出す").set_file_name(name).blocking_save_file();
     let Some(chosen) = chosen else { return Ok(None) };

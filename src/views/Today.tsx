@@ -1,12 +1,15 @@
 import { useContext } from "react";
-import { api, type ComingRow, type FavoriteRun, type LiveMeeting } from "../api";
+import { AlertErrors, Deadline, useAlerts } from "../alerts";
+import { api, type AlertRow, type ComingRow, type FavoriteRun, type LiveMeeting } from "../api";
 import { Car, ErrorText, FetchButton, PlayerLink } from "../components";
 import { dayLabel, finishLabel, meetingName, placeName, timeLabel } from "../format";
 import { LinksContext, useQuery, useShared } from "../hooks";
 
 export default function Today() {
   const { revision } = useShared();
-  const { data, error } = useQuery("today", api.today, { revision });
+  const { now } = useAlerts();
+  // 発走したら次のレースに替わるように、1分ごとに読み直す
+  const { data, error } = useQuery("today", api.today, { revision: `${revision}/${now.slice(0, 16)}` });
   return (
     <section>
       <div className="heading">
@@ -19,6 +22,7 @@ export default function Today() {
         </span>
       </div>
       <ErrorText>{error}</ErrorText>
+      <AlertErrors />
       {data?.meetings.length === 0 && (
         <p>{data.checkedAt ? "本日の開催はありません。" : "「公式サイトで確認」を押すと、本日の開催を取ります。"}</p>
       )}
@@ -27,9 +31,64 @@ export default function Today() {
           <MeetingCard key={m.day.place} meeting={m} />
         ))}
       </div>
+      <ChosenRaces />
       {data?.favorites && <Favorites runs={data.favorites} today={data.date} />}
       {data && data.tomorrow.length + data.next.length > 0 && <Coming tomorrow={data.tomorrow} next={data.next} />}
     </section>
+  );
+}
+
+/** 締切前に知らせると決めたレース */
+function ChosenRaces() {
+  const { openRace } = useContext(LinksContext);
+  const { view, now, change } = useAlerts();
+  if (!view?.races.length) return null;
+  const state = (r: AlertRow) => {
+    if (r.notifiedAt) return `${r.notifiedAt.slice(11, 16)} に知らせました`;
+    if (!r.closeAt) return "締切の時刻が分からないので、知らせられません";
+    return r.closeAt > now ? `${view.minutes} 分前に知らせます` : "知らせる前に締め切りました";
+  };
+  return (
+    <>
+      <h3>締切前に知らせるレース</h3>
+      <p className="muted">
+        このアプリを開いている間だけ、Windows の通知で知らせます。時刻は最後に確かめたもので、当日に数分変わることがあります。近づいたら「公式サイトで確認」を押すと、次のレースの時刻が新しくなります。
+      </p>
+      <table className="alerts">
+        <thead>
+          <tr>
+            <th>締切</th>
+            <th>発走</th>
+            <th>場</th>
+            <th>R</th>
+            <th>レース名</th>
+            <th>知らせ</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {view.races.map((r) => (
+            <tr key={`${r.place}/${r.date}/${r.raceNo}`} className={r.closeAt && r.closeAt <= now ? "absent" : undefined}>
+              <td>{r.closeAt?.slice(11, 16)}</td>
+              <td>{r.startAt?.slice(11, 16)}</td>
+              <td>{placeName(r.place)}</td>
+              <td>
+                <button type="button" className="link" onClick={() => openRace({ place: r.place, date: r.date, raceNo: r.raceNo })}>
+                  {r.raceNo}R
+                </button>
+              </td>
+              <td className="muted">{r.raceName}</td>
+              <td>{state(r)}</td>
+              <td className="num">
+                <button type="button" onClick={() => change(() => api.removeAlert(r.place, r.date, r.raceNo))}>
+                  外す
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 
@@ -129,27 +188,45 @@ function Coming({ tomorrow, next }: { tomorrow: ComingRow[]; next: ComingRow[] }
 
 function MeetingCard({ meeting: m }: { meeting: LiveMeeting }) {
   const { openRace } = useContext(LinksContext);
-  const { day } = m;
-  const start = m.raceStartTime ?? day.firstStart;
+  const { day, next } = m;
   const tags = [day.gradeName, day.dayNo && `${day.dayNo}日目`, day.nighterName].filter(Boolean);
-  const race = [m.raceNo && `${m.raceNo}R`, m.raceName, m.distanceM && `${m.distanceM}m`, start && `発走 ${start}`].filter(Boolean);
+  const race = next && [
+    `${next.raceNo}R`,
+    next.raceName,
+    next.distanceM && `${next.distanceM}m`,
+    `発走 ${next.startAt.slice(11, 16)}`,
+  ];
+  const nothing = m.finished
+    ? "最終レースの発走時刻を過ぎました。"
+    : "次のレースの時刻が分かりません。「公式サイトで確認」を押すと分かることがあります。";
   return (
     <article className="card">
       <h3>
         {placeName(day.place)} <small>{tags.join(" / ")}</small>
       </h3>
       {day.title && <p title={day.title}>{meetingName(day.title)}</p>}
-      <p className="muted">
-        {race.join(" / ")}
-        {m.liveStartTime && (
-          <>
-            <br />
-            中継 {m.liveStartTime}〜{m.liveEndTime}
-          </>
-        )}
-      </p>
+      <p>{race ? race.filter(Boolean).join(" / ") : nothing}</p>
+      {next && (
+        <Deadline
+          place={day.place}
+          date={day.date}
+          raceNo={next.raceNo}
+          closeAt={next.closeAt}
+          checkedAt={next.checkedAt}
+        />
+      )}
+      {m.liveStartTime && (
+        <p className="muted">
+          中継 {m.liveStartTime}〜{m.liveEndTime}
+        </p>
+      )}
       <div className="row">
-        <button type="button" onClick={() => openRace({ place: day.place, date: day.date })}>
+        <button
+          type="button"
+          onClick={() =>
+            openRace({ place: day.place, date: day.date, ...(next?.saved && { raceNo: next.raceNo }) })
+          }
+        >
           レースを見る
         </button>
         <span className="muted">

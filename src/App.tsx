@@ -1,5 +1,7 @@
-import { Activity, useCallback, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { Activity, useCallback, useEffect, useMemo, useState } from "react";
 import About from "./About";
+import { AlertsProvider } from "./alerts";
 import type { RaceRef } from "./api";
 import { ErrorText } from "./components";
 import { LinksContext, SharedProvider, useShared } from "./hooks";
@@ -36,6 +38,11 @@ export default function App() {
     setPlayer(code);
     setTab("players");
   }, []);
+  // 締切前の通知を押したとき
+  useEffect(() => {
+    const listening = listen<RaceRef>("open-race", (e) => openRace(e.payload));
+    return () => void listening.then((stop) => stop());
+  }, [openRace]);
   const openCollect = useCallback(() => setTab("collect"), []);
   const links = useMemo(() => ({ openRace, openPlayer, openCollect }), [openRace, openPlayer, openCollect]);
 
@@ -49,36 +56,38 @@ export default function App() {
   };
   return (
     <SharedProvider>
-      <LinksContext value={links}>
-        <header>
-          <h1>vrrrm</h1>
-          <nav>
-            {TABS.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                className="tab"
-                aria-current={tab === key ? "page" : undefined}
-                onClick={() => setTab(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-          <div className="end">
-            <CollectorChip onClick={openCollect} />
-            <About version={updates.info?.version} />
-          </div>
-        </header>
-        <Startup />
-        <UpdateBanner {...updates} />
-        {/* 隠すだけにして、選んだレースや検索の条件を残す */}
-        {TABS.map(([key]) => (
-          <Activity key={key} mode={tab === key ? "visible" : "hidden"}>
-            <main>{views[key]}</main>
-          </Activity>
-        ))}
-      </LinksContext>
+      <AlertsProvider>
+        <LinksContext value={links}>
+          <header>
+            <h1>vrrrm</h1>
+            <nav>
+              {TABS.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="tab"
+                  aria-current={tab === key ? "page" : undefined}
+                  onClick={() => setTab(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+            <div className="end">
+              <CollectorChip onClick={openCollect} />
+              <About version={updates.info?.version} />
+            </div>
+          </header>
+          <Startup />
+          <UpdateBanner {...updates} />
+          {/* 隠すだけにして、選んだレースや検索の条件を残す */}
+          {TABS.map(([key]) => (
+            <Activity key={key} mode={tab === key ? "visible" : "hidden"}>
+              <main>{views[key]}</main>
+            </Activity>
+          ))}
+        </LinksContext>
+      </AlertsProvider>
     </SharedProvider>
   );
 }

@@ -36,6 +36,22 @@ export function arrowKey(e: KeyboardEvent): { dx: number; dy: number } | null {
   return move;
 }
 
+/** 買い目の札の幅。数字と矢印は、ほぼ同じ幅の字で並ぶ */
+export const comboWidth = (text: string) => 12 + [...text].reduce((sum, c) => sum + (c === "→" ? 12 : 7), 0);
+
+/** グラフの中の買い目。左端が `x` */
+export function ComboMark({ text, x, y, strong }: { text: string; x: number; y: number; strong?: boolean }) {
+  const width = comboWidth(text);
+  return (
+    <g className="mark combo" transform={`translate(${x} ${y})`} data-strong={strong || undefined}>
+      <rect y={-9} width={width} height={18} rx={4} />
+      <text x={width / 2} y={4} textAnchor="middle">
+        {text}
+      </text>
+    </g>
+  );
+}
+
 /** グラフの中の車番。色は表の車番と同じ */
 export function CarMark({ no, x, y, strong }: { no: number; x: number; y: number; strong?: boolean }) {
   return (

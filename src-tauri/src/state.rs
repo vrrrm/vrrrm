@@ -11,6 +11,8 @@ pub type Answer<T> = Result<T, String>;
 pub struct AppState {
     store: Mutex<Result<Store, String>>,
     collector: Result<Collector, String>,
+    /// 最後の通知を出せなかった理由
+    alert_error: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -20,7 +22,7 @@ impl AppState {
             Ok(_) => start_collector(path).map_err(|e| e.to_string()),
             Err(e) => Err(e.clone()),
         };
-        Self { store: Mutex::new(store), collector }
+        Self { store: Mutex::new(store), collector, alert_error: Mutex::default() }
     }
 
     pub fn with_store<T>(&self, f: impl FnOnce(&mut Store) -> Result<T, StoreError>) -> Answer<T> {
@@ -31,6 +33,16 @@ impl AppState {
 
     pub fn collector(&self) -> Answer<&Collector> {
         self.collector.as_ref().map_err(Clone::clone)
+    }
+
+    pub fn alert_error(&self) -> Option<String> {
+        self.alert_error.lock().ok()?.clone()
+    }
+
+    pub fn set_alert_error(&self, error: Option<String>) {
+        if let Ok(mut last) = self.alert_error.lock() {
+            *last = error;
+        }
     }
 
     fn collecting(&self) -> bool {

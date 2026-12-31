@@ -68,6 +68,7 @@ pub struct LiveInfo {
     pub race_name: Option<String>,
     pub distance_m: Option<i64>,
     pub race_start_time: Option<String>,
+    pub vote_close_time: Option<String>,
     pub live_start_time: Option<String>,
     pub live_end_time: Option<String>,
 }
@@ -84,6 +85,7 @@ pub fn live_info(body: &Value) -> Vec<LiveInfo> {
                 race_name: text(v, "raceName"),
                 distance_m: int(v, "distance"),
                 race_start_time: text(v, "raceStartTime"),
+                vote_close_time: text(v, "telvoteTime"),
                 live_start_time: text(v, "liveStartTime"),
                 live_end_time: text(v, "liveEndTime"),
             })

@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
+mod alert;
 mod backup;
+mod clock;
 mod collect;
 mod settings;
 mod state;
@@ -45,6 +47,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             app.manage(AppState::open(&database_path(app)?));
+            alert::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -53,6 +56,7 @@ fn main() {
             view::odds_gaps,
             view::day,
             view::race,
+            view::odds_history,
             view::set_memo,
             view::set_player_memo,
             view::memos,
@@ -61,6 +65,11 @@ fn main() {
             view::set_favorite,
             view::search_choices,
             view::search,
+            alert::alerts,
+            alert::add_alert,
+            alert::remove_alert,
+            alert::set_alert_minutes,
+            alert::try_alert,
             collect::overview,
             collect::collector_status,
             collect::collect_today,

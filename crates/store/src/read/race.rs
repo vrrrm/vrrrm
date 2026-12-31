@@ -1,4 +1,6 @@
+use super::times::{RaceTime, moment};
 use crate::clock::stamp;
+use crate::policy::PARTIAL_RESULT;
 use crate::{Store, StoreError, raw};
 use jiff::Span;
 use jiff::civil::{DateTime, Time};
@@ -202,13 +204,15 @@ pub struct OddsPoint {
     pub closed: bool,
 }
 
-/// 1台の単勝オッズ。`win` の並びは `OddsHistory::points` と同じで、票がなければ `None`
+/// 1つの買い目のオッズ。`low` と `high` の並びは `OddsHistory::points` と同じで、票がなければ `None`。
+/// 幅のない賭式では、どちらも同じ
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct OddsLine {
-    pub car_no: i64,
-    pub win: Vec<Option<f64>>,
+    pub cars: Vec<i64>,
+    pub low: Vec<Option<f64>>,
+    pub high: Vec<Option<f64>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -216,7 +220,14 @@ pub struct OddsLine {
 #[serde(rename_all = "camelCase")]
 pub struct OddsHistory {
     pub points: Vec<OddsPoint>,
-    pub cars: Vec<OddsLine>,
+    pub lines: Vec<OddsLine>,
+}
+
+/// オッズを確かめた時点と、その値を持つ取得の時刻
+struct Moment {
+    at: DateTime,
+    closed: bool,
+    fetched_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -227,6 +238,8 @@ pub struct RaceDetail {
     pub distance_m: Option<i64>,
     pub start_time: Option<String>,
     pub vote_close_time: Option<String>,
+    /// 発走と締切の時刻を確かめたとき
+    pub times_checked_at: Option<String>,
     /// 発表時点
     pub before: Weather,
     /// 発走時点
@@ -235,10 +248,13 @@ pub struct RaceDetail {
     /// 前に対戦したことのある組だけ
     pub versus: Vec<Versus>,
     pub results: Vec<ResultView>,
+    /// 結果がまだ途中か。上位だけで、タイムが入っていないことがある
+    pub partial: bool,
     /// ゴールの順。周回の順位がなければ空
     pub laps: Vec<LapLine>,
     pub payouts: Vec<PayoutRow>,
     pub odds: Option<OddsView>,
+    /// 単勝の推移。ほかの賭式は `Store::odds_history` で読む
     pub odds_history: OddsHistory,
     pub memo: Option<String>,
 }
@@ -247,12 +263,12 @@ impl Store {
     pub fn race(&self, race: &RaceKey) -> Result<Option<RaceDetail>, StoreError> {
         let detail = self
             .conn
-            .prepare_cached(
-                "SELECT race_name, distance_m, start_time, vote_close_time,
+            .prepare_cached(&format!(
+                "SELECT race_name, distance_m, {PARTIAL_RESULT},
                         pre_weather, pre_temp, pre_humid, pre_road_temp, pre_situation,
                         race_weather, race_temp, race_humid, race_road_temp, race_situation
-                   FROM races WHERE race_id = ?1",
-            )?
+                   FROM races r WHERE race_id = ?1"
+            ))?
             .query_row([race.id()], |r| {
                 let weather = |from: usize| -> rusqlite::Result<Weather> {
                     let weather: Option<String> = r.get(from)?;
@@ -269,10 +285,12 @@ impl Store {
                 Ok(RaceDetail {
                     race_name: r.get(0)?,
                     distance_m: r.get(1)?,
-                    start_time: r.get(2)?,
-                    vote_close_time: r.get(3)?,
-                    before: weather(4)?,
-                    at_start: weather(9)?,
+                    partial: r.get(2)?,
+                    start_time: None,
+                    vote_close_time: None,
+                    times_checked_at: None,
+                    before: weather(3)?,
+                    at_start: weather(8)?,
                     entries: Vec::new(),
                     versus: Vec::new(),
                     results: Vec::new(),
@@ -291,8 +309,11 @@ impl Store {
         detail.laps = self.laps(race)?;
         detail.payouts = self.payouts(race)?;
         detail.odds = self.odds(race)?;
-        let close = detail.vote_close_time.as_ref().or(detail.start_time.as_ref());
-        detail.odds_history = self.odds_history(race, close.and_then(|t| t.parse().ok()))?;
+        if let Some(time) = self.race_time(race)? {
+            (detail.start_time, detail.vote_close_time) = (time.start, time.close);
+            detail.times_checked_at = time.checked_at;
+        }
+        detail.odds_history = self.odds_history(race, BetType::Win)?;
         detail.memo = self.memo(race)?;
         Ok(Some(detail))
     }
@@ -477,8 +498,62 @@ impl Store {
         Ok(Some(OddsView { checked_at, bets }))
     }
 
-    /// 単勝オッズの推移。同じ内容を確かめ直したときは原本が増えないので、最後に見た時刻も1つの時点にする
-    fn odds_history(&self, race: &RaceKey, close: Option<Time>) -> Result<OddsHistory, StoreError> {
+    fn race_time(&self, race: &RaceKey) -> Result<Option<RaceTime>, StoreError> {
+        let times = self.race_times(race.place.into(), race.date, self.hold_today(race.date)?.as_ref())?;
+        Ok(times.into_iter().find(|t| t.race_no == i64::from(race.race_no)))
+    }
+
+    /// オッズの推移。単勝のほかは表にないので、取ったときの原本をすべて開く
+    pub fn odds_history(&self, race: &RaceKey, bet: BetType) -> Result<OddsHistory, StoreError> {
+        let moments = self.odds_moments(race)?;
+        let Some(first) = moments.first().map(|m| m.at) else { return Ok(OddsHistory::default()) };
+        let mut lines: BTreeMap<Vec<i64>, OddsLine> = BTreeMap::new();
+        for (i, m) in moments.iter().enumerate() {
+            for odds in self.odds_at(race, &m.fetched_at, bet)? {
+                let blank = || vec![None; moments.len()];
+                let line = lines.entry(odds.cars.clone()).or_insert_with(|| OddsLine {
+                    cars: odds.cars,
+                    low: blank(),
+                    high: blank(),
+                });
+                (line.low[i], line.high[i]) = (odds.low, odds.high);
+            }
+        }
+        let points = moments.iter().map(|m| OddsPoint {
+            at: stamp(m.at),
+            elapsed_s: m.at.duration_since(first).as_secs(),
+            closed: m.closed,
+        });
+        Ok(OddsHistory { points: points.collect(), lines: lines.into_values().collect() })
+    }
+
+    fn odds_at(&self, race: &RaceKey, fetched_at: &str, bet: BetType) -> Result<Vec<OddsRow>, StoreError> {
+        if bet == BetType::Win {
+            let mut stmt = self
+                .conn
+                .prepare_cached("SELECT car_no, win FROM win_odds WHERE race_id = ?1 AND fetched_at = ?2")?;
+            let rows = stmt.query_map((race.id(), fetched_at), |r| {
+                let win = r.get(1)?;
+                Ok(OddsRow { cars: vec![r.get(0)?], low: win, high: win })
+            })?;
+            return Ok(rows.collect::<Result<_, _>>()?);
+        }
+        let body: Vec<u8> = self
+            .conn
+            .prepare_cached(
+                "SELECT r.body_z FROM odds_snapshots o JOIN raw_responses r USING (raw_id)
+                  WHERE o.race_id = ?1 AND o.fetched_at = ?2",
+            )?
+            .query_row((race.id(), fetched_at), |r| r.get(0))?;
+        let Parsed::Odds(odds) = parse::parse(&Resource::Odds(*race), &raw::unpack(&body)?)? else {
+            return Ok(Vec::new());
+        };
+        let combos = odds.combos.into_iter().filter(|c| c.bet_type == bet);
+        Ok(combos.map(|c| OddsRow { cars: c.cars, low: c.low, high: c.high }).collect())
+    }
+
+    /// オッズを確かめた時点。同じ内容を確かめ直したときは原本が増えないので、最後に見た時刻も1つの時点にする
+    fn odds_moments(&self, race: &RaceKey) -> Result<Vec<Moment>, StoreError> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT o.fetched_at, r.last_seen_at FROM odds_snapshots o JOIN raw_responses r USING (raw_id)
               WHERE o.race_id = ?1 ORDER BY o.fetched_at",
@@ -486,48 +561,24 @@ impl Store {
         let snapshots = stmt
             .query_map([race.id()], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<Vec<(String, String)>, _>>()?;
-        let closed_from = match close {
-            Some(time) => race.date.to_datetime(time),
-            None => race.date.saturating_add(Span::new().days(1)).to_datetime(Time::midnight()),
-        };
+        let time = self.race_time(race)?;
+        let close = time.and_then(|t| moment(race.date, t.close.or(t.start).as_deref()));
+        let next_day = || race.date.saturating_add(Span::new().days(1)).to_datetime(Time::midnight());
+        let closed_from = close.unwrap_or_else(next_day);
 
-        // (時点, 締切後か, 値を持つ取得の時刻)
-        let mut points: Vec<(DateTime, bool, &str)> = Vec::new();
+        let mut moments: Vec<Moment> = Vec::new();
         for (fetched_at, last_seen_at) in &snapshots {
             for at in [fetched_at, last_seen_at] {
                 let Ok(at) = at.parse::<DateTime>() else { continue };
-                if points.last().is_some_and(|(last, ..)| *last >= at) {
+                if moments.last().is_some_and(|last| last.at >= at) {
                     continue;
                 }
                 let closed = at >= closed_from;
-                if closed && points.last().is_some_and(|(_, closed, _)| *closed) {
-                    points.pop();
-                }
-                points.push((at, closed, fetched_at));
+                // 締め切った後はもう動かないので、最後の1つだけを残す
+                moments.pop_if(|last| closed && last.closed);
+                moments.push(Moment { at, closed, fetched_at: fetched_at.clone() });
             }
         }
-        let Some((first, ..)) = points.first().copied() else { return Ok(OddsHistory::default()) };
-
-        let mut cars: BTreeMap<i64, Vec<Option<f64>>> = BTreeMap::new();
-        let mut stmt = self
-            .conn
-            .prepare_cached("SELECT car_no, win FROM win_odds WHERE race_id = ?1 AND fetched_at = ?2")?;
-        for (i, (_, _, fetched_at)) in points.iter().enumerate() {
-            let mut rows = stmt.query((race.id(), fetched_at))?;
-            while let Some(r) = rows.next()? {
-                cars.entry(r.get(0)?).or_insert_with(|| vec![None; points.len()])[i] = r.get(1)?;
-            }
-        }
-        Ok(OddsHistory {
-            points: points
-                .iter()
-                .map(|(at, closed, _)| OddsPoint {
-                    at: stamp(*at),
-                    elapsed_s: at.duration_since(first).as_secs(),
-                    closed: *closed,
-                })
-                .collect(),
-            cars: cars.into_iter().map(|(car_no, win)| OddsLine { car_no, win }).collect(),
-        })
+        Ok(moments)
     }
 }

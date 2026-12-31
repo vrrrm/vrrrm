@@ -20,12 +20,35 @@ before(async () => {
   demo = makeDemo();
   const [today] = readRaw(demo.db, "hold/today").today;
   day = new Date(Date.parse(today.periodStartDate) - 86_400_000).toISOString().slice(0, 10);
-  app = await openApp(demo);
+  // 今日の 1R の締切(10:27)の、5分と少し前から始める
+  app = await openApp(demo, `${today.periodStartDate}T10:21:57`);
 });
 
 after(async () => {
   await app?.close();
   if (demo) removeDemo(demo.dir);
+});
+
+test("締切までの残りが分かり、選んだレースだけを締切前に知らせる", async () => {
+  await app.until("article.card .deadline", "締切 10:27 まで");
+  assert.match(await app.text("article.card .deadline"), /まで [45]分\d+秒[^]*\n08:30 に確かめた時刻です。/);
+  await app.click("article.card button.toggle", "締切前に知らせる");
+  await app.until("article.card button.toggle[aria-pressed='true']");
+  await app.until("table.alerts td", "10:22 に知らせました");
+  assert.deepEqual((await app.cells("table.alerts")).map((r) => r.slice(0, 5)), [["10:27", "10:29", "川口", "1R", "見本杯予選"]]);
+
+  // 2R はレースの画面から選び、一覧から外す
+  await app.click("article.card button", "レースを見る");
+  await app.click(".chips button", "2R");
+  await app.until(".deadline", "締切 10:57 まで 3");
+  await app.click(".deadline button.toggle");
+  await app.until(".deadline", "5 分前に知らせます。");
+  await app.click("button.tab", "本日の開催");
+  await app.until("table.alerts td", "5 分前に知らせます");
+  await app.click("table.alerts tr:nth-child(2) button", "外す");
+  assert.equal((await app.cells("table.alerts")).length, 1);
+  const alerts = await app.js(`window.__TAURI_INTERNALS__.invoke("alerts")`);
+  assert.deepEqual(alerts.races.map((r: any) => [r.raceNo, r.notifiedAt?.slice(11, 16)]), [[1, "10:22"]]);
 });
 
 test("本日の開催から、発走前のレースを開ける", async () => {
@@ -105,6 +128,46 @@ test("グラフの元の値は、保存した応答と同じ", async () => {
   await app.js(`document.querySelectorAll("figure details").forEach((d) => { d.open = true; })`);
   const last = (await app.cells("table.history-odds")).at(-1);
   assert.deepEqual(last?.slice(1), Object.values(readRaw(demo.db, `odds/3/${day}/12`).tnsOddsList));
+});
+
+test("単勝のほかの賭式の推移も、保存した応答と同じ", async () => {
+  const saved = readAll(demo.db, `odds/3/${day}/12`).map(([, body]) => body);
+  assert.equal(saved.length, 11);
+  const labels = (): Promise<string[]> =>
+    app.js(`[...document.querySelectorAll("table.history-odds th")].filter((e) => e.checkVisibility()).slice(1).map((e) => e.innerText)`);
+  const history = async () => (await app.cells("table.history-odds")).map((r) => r.slice(1));
+  const open = async (bet: string) => {
+    await app.click(".chips button", bet);
+    await app.until("figure.chart", `${bet}オッズの推移`);
+    await app.js(`document.querySelectorAll("figure details").forEach((d) => { d.open = true; })`);
+  };
+  const value = (list: any, label: string) => label.split(/ [→-] /).reduce((v, car) => v[car], list);
+
+  await open("3連単");
+  await app.until("figure.chart", "336 通りのうち、5 通りを出しています。");
+  // 表で選んだ買い目を足せて、8つを超えては選べない
+  const boxes = `[...document.querySelectorAll("table.odds input")].filter((e) => e.checkVisibility())`;
+  for (const i of [5, 100, 335]) {
+    await app.js(`${boxes}[${i}].click()`);
+    await sleep(100);
+  }
+  await app.until("figure.chart", "8 通りを出しています。");
+  assert.deepEqual(await app.js(`${boxes}.map((e) => [e.checked, e.disabled].join()).filter((s) => s === "false,false").length`), 0);
+  const trifecta = await labels();
+  assert.equal(trifecta.length, 8);
+  const plain = (odds: string) => (Number(odds) >= 1000 ? String(Number(odds)) : Number(odds).toFixed(1));
+  assert.deepEqual(await history(), saved.map((s) => trifecta.map((label) => plain(value(s.rt3OddsList, label)))));
+
+  await open("ワイド");
+  const wide = await labels();
+  assert.equal(wide.length, 5);
+  const range = ({ min, max }: any) => (min === max ? plain(min) : `${plain(min)} - ${plain(max)}`);
+  assert.deepEqual(await history(), saved.map((s) => wide.map((label) => range(value(s.widOddsList, label)))));
+  // 賭式を戻しても、選んだ買い目は残る
+  await open("3連単");
+  assert.deepEqual(await labels(), trifecta);
+  await open("単勝");
+  assert.equal((await labels()).length, 8);
 });
 
 test("事故と欠車が分かる", async () => {
@@ -328,6 +391,9 @@ test("設定は、続けて切り替えても、どちらも残る", async () =>
   assert.deepEqual(await settings(), { keepPredictions: false, checkUpdates: true });
   await app.until("button", "ファイルに書き出す");
   await app.until("span", "アプリの版");
+  await app.fill("section.narrow select", "10");
+  await sleep(300);
+  assert.equal((await app.js(`window.__TAURI_INTERNALS__.invoke("alerts")`)).minutes, 10);
 });
 
 test("ボタンを押していないので、1件も送っていない。画面のエラーもない", async () => {

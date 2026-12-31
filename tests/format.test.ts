@@ -3,12 +3,14 @@ import { test } from "node:test";
 import type { DayRow } from "../src/api.ts";
 import {
   comboLabel,
+  comboMark,
   dayLabel,
   finishLabel,
   importLabel,
   jobLabel,
   missingOdds,
   progressLabel,
+  remaining,
   meetingName,
   oddsLabel,
   oddsRange,
@@ -37,6 +39,16 @@ test("日付に曜日を付ける", () => {
   assert.equal(timeLabel("2026-12-30T01:31:51"), "12/30 01:31");
 });
 
+test("残りの時間は、近づくほど細かく出す", () => {
+  const until = "2026-12-31T16:39:00";
+  assert.equal(remaining("2026-12-31T15:19:01", until), "1時間19分");
+  assert.equal(remaining("2026-12-31T15:39:00", until), "1時間0分");
+  assert.equal(remaining("2026-12-31T16:29:00", until), "10分");
+  assert.equal(remaining("2026-12-31T16:29:01", until), "9分59秒");
+  assert.equal(remaining("2026-12-31T16:38:55", until), "5秒");
+  assert.equal(remaining("2026-12-31T16:40:00", until), "0秒");
+});
+
 test("オッズは 1000 倍以上で小数を出さない", () => {
   assert.equal(oddsLabel(2), "2.0");
   assert.equal(oddsLabel(999.9), "999.9");
@@ -50,6 +62,8 @@ test("着順どおりに当てる賭式だけ矢印でつなぐ", () => {
   assert.equal(comboLabel("rt3", [4, 5, 7]), "4 → 5 → 7");
   assert.equal(comboLabel("rf3", [4, 5, 7]), "4 - 5 - 7");
   assert.equal(comboLabel("tns", ["4"]), "4");
+  assert.equal(comboMark("rtw", [4, 5]), "4→5");
+  assert.equal(comboMark("wid", [4, 5]), "4-5");
 });
 
 test("着のない選手には理由を出す", () => {

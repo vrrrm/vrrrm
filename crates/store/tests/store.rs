@@ -102,6 +102,7 @@ fn rebuild_gives_the_same_tables_and_keeps_user_data() {
     ingest_race(&mut store, fixtures::key(2), later());
     store.set_favorite("0004", true, later()).unwrap();
     store.set_memo(&fixtures::key(1), "展開メモ", later()).unwrap();
+    assert!(store.add_alert(&fixtures::key(1), on_race_day(9, 0)).unwrap());
 
     let before = dump(&db.0);
     assert!(before.iter().all(|(table, rows)| !rows.is_empty() || panic!("{table} が空")));
@@ -111,6 +112,7 @@ fn rebuild_gives_the_same_tables_and_keeps_user_data() {
     assert_eq!(dump(&db.0), before);
     assert_eq!(store.favorites().unwrap(), ["0004"]);
     assert_eq!(store.memo(&fixtures::key(1)).unwrap().as_deref(), Some("展開メモ"));
+    assert_eq!(store.alerts(on_race_day(9, 0)).unwrap().len(), 1);
 }
 
 #[test]
@@ -225,6 +227,39 @@ fn race_day_data_is_confirmed_once_afterwards() {
     assert!(fetch(&store, Resource::Result(key), next_day));
     store.ingest(&Resource::Result(key), &fixtures::result(&key), next_day).unwrap();
     assert!(!fetch(&store, Resource::Result(key), later()));
+}
+
+#[test]
+fn a_partial_result_is_fetched_again_on_the_same_day() {
+    let mut store = Store::open_in_memory().unwrap();
+    let key = fixtures::key(1);
+    let result = Resource::Result(key);
+    ingest_race(&mut store, key, on_race_day(11, 0));
+    let mut partial = fixtures::result(&key);
+    fixtures::make_partial(&mut partial);
+    let fetch = |s: &Store, t| s.should_fetch(&result, t).unwrap();
+
+    store.ingest(&result, &partial, on_race_day(11, 10)).unwrap();
+    assert!(!fetch(&store, on_race_day(11, 20)), "10分はあける");
+    assert!(fetch(&store, on_race_day(11, 21)));
+    // 車がそろっていても、タイムがなければまだ途中
+    let mut timeless = fixtures::result(&key);
+    timeless["raceResult"][7]["raceTime"] = json!(null);
+    store.ingest(&result, &timeless, on_race_day(11, 21)).unwrap();
+    assert!(fetch(&store, on_race_day(11, 32)));
+    store.ingest(&result, &fixtures::result(&key), on_race_day(11, 32)).unwrap();
+    assert!(!fetch(&store, on_race_day(18, 0)), "そろったら、当日は取り直さない");
+
+    // 事故の車にタイムがないのは、ふつうのこと
+    let mut accident = fixtures::result(&key);
+    fixtures::add_accident(&mut accident, 7);
+    store.ingest(&result, &accident, on_race_day(12, 0)).unwrap();
+    assert!(!fetch(&store, on_race_day(18, 0)));
+
+    // 開催日より後に取ったものは、欠けていてもそれで終わり
+    let next_day = date(2026, 12, 27).at(8, 0, 0, 0);
+    store.ingest(&result, &partial, next_day).unwrap();
+    assert!(!fetch(&store, later()));
 }
 
 #[test]

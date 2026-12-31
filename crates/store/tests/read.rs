@@ -4,10 +4,15 @@ use jiff::ToSpan;
 use jiff::civil::{Date, DateTime, date};
 use parse::{RaceKey, Resource, fixtures};
 use serde_json::{Value, json};
-use store::{RunFilter, SearchQuery, SearchRow, Store};
+use store::{BetType, RunFilter, SearchQuery, SearchRow, Store};
 
 fn later() -> DateTime {
     date(2026, 12, 29).at(19, 0, 0, 0)
+}
+
+/// 12 月 `d` 日の朝
+fn morning(d: i8) -> DateTime {
+    day(d).at(8, 0, 0, 0)
 }
 
 fn day(d: i8) -> Date {
@@ -85,14 +90,14 @@ fn today_ignores_what_was_fetched_yesterday() {
     let list = Resource::HoldToday;
     s.ingest(&list, &body, day(29).at(9, 0, 0, 0)).unwrap();
 
-    let today = s.today(day(29)).unwrap();
+    let today = s.today(morning(29)).unwrap();
     assert_eq!(today.checked_at.as_deref(), Some("2026-12-29T09:00:00"));
     let m = &today.meetings[..];
     assert_eq!((m.len(), m[0].day.place, m[0].day.day_no), (1, 3, Some(2)));
-    assert_eq!((m[0].race_no, m[0].distance_m), (Some(4), Some(3100)));
+    assert_eq!((m[0].next.clone(), m[0].finished), (None, false), "時刻がまだ分からない");
     assert_eq!(m[0].live_start_time.as_deref(), Some("10:30"));
 
-    let tomorrow = s.today(day(30)).unwrap();
+    let tomorrow = s.today(morning(30)).unwrap();
     assert_eq!((tomorrow.checked_at, tomorrow.meetings.len()), (None, 0));
     let coming = |list: &[store::ComingRow]| -> Vec<_> {
         list.iter().map(|c| (c.place, c.period_start.clone(), c.day_no)).collect()
@@ -101,21 +106,181 @@ fn today_ignores_what_was_fetched_yesterday() {
     assert_eq!(coming(&today.next), [(4, "2027-01-02".to_owned(), None)]);
     assert_eq!((tomorrow.tomorrow, tomorrow.next), (vec![], vec![]), "きのうの「明日」は使わない");
     // 一覧を確かめていなくても、集めてある日は出す
-    let saved = s.today(day(26)).unwrap();
+    let saved = s.today(morning(26)).unwrap();
     assert_eq!((saved.meetings.len(), saved.meetings[0].live_start_time.clone()), (1, None));
+}
+
+/// 2R までの時刻を集めた伊勢崎 12/26。最終は 2R
+fn on_the_day() -> Store {
+    let mut s = Store::open_in_memory().unwrap();
+    for (no, start, close) in [(1, "10:56", "10:54"), (2, "11:25", "11:23")] {
+        let mut info = fixtures::info(&key(3, 26, no));
+        (info["raceStartTime"], info["telvoteTime"]) = (json!(start), json!(close));
+        info["finalRaceNo"] = json!(2);
+        s.ingest(&Resource::Info(key(3, 26, no)), &info, day(26).at(9, 0, 0, 0)).unwrap();
+    }
+    s
+}
+
+/// 「本日の開催」の応答。伊勢崎の `race_no` と、飯塚の 3R の発走と締切を持つ
+fn hold(race_no: i64, start: &str, close: &str) -> Value {
+    json!({"today": [{"placeCode": 3, "periodStartDate": "2026-12-24", "paragraphday": 3, "raceName": "後の名前",
+        "nowRaceNo": race_no, "raceStartTime": start, "telvoteTime": close, "distance": 3100},
+        {"placeCode": 5, "periodStartDate": "2026-12-26", "paragraphday": 1, "nowRaceNo": 3,
+        "raceStartTime": "23:30", "telvoteTime": "23:28"}]})
+}
+
+#[test]
+fn the_next_race_follows_the_clock() {
+    let mut s = on_the_day();
+    let next = |s: &Store, h, m| {
+        let meeting = s.today(day(26).at(h, m, 0, 0)).unwrap().meetings.remove(0);
+        (meeting.next.map(|n| (n.race_no, n.start_at[11..16].to_owned(), n.saved)), meeting.finished)
+    };
+    assert_eq!(next(&s, 10, 55), (Some((1, "10:56".into(), true)), false));
+    assert_eq!(next(&s, 10, 56), (Some((2, "11:25".into(), true)), false), "発走したら次へ");
+    assert_eq!(next(&s, 11, 25), (None, true), "最終レースが発走した");
+
+    // 後から確かめた「本日の開催」で、2R が3分遅くなっていた
+    s.ingest(&Resource::HoldToday, &hold(2, "11:28", "11:26"), day(26).at(11, 0, 0, 0)).unwrap();
+    assert_eq!(next(&s, 11, 26), (Some((2, "11:28".into(), true)), false));
+    assert_eq!(next(&s, 11, 28), (None, true), "ほかの場の時刻は混ざらない");
+    let race = s.race(&key(3, 26, 2)).unwrap().unwrap();
+    assert_eq!((race.start_time.as_deref(), race.vote_close_time.as_deref()), (Some("11:28"), Some("11:26")));
+    assert_eq!(race.times_checked_at.as_deref(), Some("2026-12-26T11:00:00"));
+    assert_eq!(race.race_name.as_deref(), Some("架空特別"));
+    let tabs = s.day(3, day(26)).unwrap().unwrap().races;
+    assert_eq!(tabs[1].start_time.as_deref(), Some("11:28"), "一覧にも、同じ時刻を出す");
+
+    // その後にレース情報を取り直したら、そちらを使う
+    s.ingest(&Resource::Info(key(3, 26, 2)), &fixtures::info(&key(3, 26, 2)), day(26).at(11, 5, 0, 0))
+        .unwrap();
+    assert_eq!(s.race(&key(3, 26, 2)).unwrap().unwrap().start_time.as_deref(), Some("10:56"));
+}
+
+#[test]
+fn a_race_known_only_from_the_list_of_today_can_be_next() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.ingest(&Resource::HoldToday, &hold(4, "12:10", "12:08"), day(26).at(12, 0, 0, 0)).unwrap();
+    let at = |h, m| s.today(day(26).at(h, m, 0, 0)).unwrap().meetings.remove(0);
+    let next = at(12, 9).next.unwrap();
+    assert_eq!((next.race_no, next.saved, next.close_at.as_deref()), (4, false, Some("2026-12-26T12:08:00")));
+    assert_eq!(next.checked_at.as_deref(), Some("2026-12-26T12:00:00"));
+    // 5R があるかどうかは分からないので、終わったとは言わない
+    let later = at(12, 10);
+    assert_eq!((later.next, later.finished), (None, false));
+}
+
+#[test]
+fn alerts_become_due_before_the_vote_closes() {
+    let mut s = on_the_day();
+    let at = |h, m, sec| day(26).at(h, m, sec, 0);
+    let (one, two) = (key(3, 26, 1), key(3, 26, 2));
+    assert!(s.add_alert(&two, at(9, 0, 0)).unwrap() && s.add_alert(&one, at(9, 0, 0)).unwrap());
+    let numbers = |rows: Vec<store::AlertRow>| rows.iter().map(|r| r.race_no).collect::<Vec<_>>();
+    assert_eq!(numbers(s.alerts(at(9, 0, 0)).unwrap()), [1, 2], "締切の早い順");
+
+    // 1R の締切は 10:54。初めは5分前
+    let due = |s: &Store, t| numbers(s.due_alerts(t).unwrap());
+    assert_eq!(due(&s, at(10, 48, 59)), [0; 0]);
+    assert_eq!(due(&s, at(10, 49, 0)), [1]);
+    assert_eq!(due(&s, at(10, 53, 59)), [1]);
+    assert_eq!(due(&s, at(10, 54, 0)), [0; 0], "締め切った後では遅い");
+    s.mark_alerted(&one, at(10, 49, 0)).unwrap();
+    assert_eq!(due(&s, at(10, 50, 0)), [0; 0], "知らせるのは1回だけ");
+    assert_eq!(s.alerts(at(10, 50, 0)).unwrap()[0].notified_at.as_deref(), Some("2026-12-26T10:49:00"));
+
+    // 締切が遅くなれば、知らせる時刻も遅くなる
+    s.ingest(&Resource::HoldToday, &hold(2, "11:28", "11:26"), at(11, 0, 0)).unwrap();
+    assert_eq!((due(&s, at(11, 20, 59)), due(&s, at(11, 21, 0))), (vec![], vec![2]));
+    assert!(s.set_alert_minutes(10).unwrap());
+    assert_eq!(due(&s, at(11, 16, 0)), [2]);
+    assert!(!s.set_alert_minutes(7).unwrap());
+    assert_eq!(s.alert_minutes().unwrap(), 10, "選べない値では変えない");
+
+    s.remove_alert(&two).unwrap();
+    assert_eq!((due(&s, at(11, 16, 0)), numbers(s.alerts(at(11, 16, 0)).unwrap())), (vec![], vec![1]));
+}
+
+#[test]
+fn alerts_are_listed_by_closing_time_across_places() {
+    let mut s = on_the_day();
+    let kawaguchi = key(2, 26, 1);
+    let mut info = fixtures::info(&kawaguchi);
+    (info["raceStartTime"], info["telvoteTime"]) = (json!("11:10"), json!("11:08"));
+    s.ingest(&Resource::Info(kawaguchi), &info, day(26).at(9, 0, 0, 0)).unwrap();
+    for race in [kawaguchi, key(3, 26, 2), key(3, 26, 1)] {
+        assert!(s.add_alert(&race, day(26).at(9, 0, 0, 0)).unwrap());
+    }
+    let rows = s.alerts(day(26).at(9, 0, 0, 0)).unwrap();
+    assert_eq!(rows.iter().map(|r| (r.place, r.race_no)).collect::<Vec<_>>(), [(3, 1), (2, 1), (3, 2)]);
+}
+
+#[test]
+fn only_races_still_open_can_be_chosen_for_an_alert() {
+    let mut s = on_the_day();
+    let at = |d, h, m| day(d).at(h, m, 0, 0);
+    assert!(!s.add_alert(&key(3, 26, 1), at(26, 10, 54)).unwrap(), "締め切った");
+    assert!(!s.add_alert(&key(3, 26, 3), at(26, 9, 0)).unwrap(), "締切の時刻が分からない");
+    assert!(s.add_alert(&key(3, 26, 1), at(26, 10, 53)).unwrap());
+    // 選び直しても、知らせたことは忘れない
+    s.mark_alerted(&key(3, 26, 1), at(26, 10, 53)).unwrap();
+    assert!(s.add_alert(&key(3, 26, 1), at(26, 10, 53)).unwrap());
+    assert_eq!(s.due_alerts(at(26, 10, 53)).unwrap(), []);
+    // きのうの分は出さず、次に選んだときに消す
+    assert_eq!(s.alerts(at(27, 9, 0)).unwrap(), []);
+    let tomorrow = key(3, 27, 1);
+    s.ingest(&Resource::Info(tomorrow), &fixtures::info(&tomorrow), at(27, 9, 0)).unwrap();
+    assert!(s.add_alert(&tomorrow, at(27, 9, 0)).unwrap());
+    assert_eq!(s.alerts(at(26, 9, 0)).unwrap().len(), 1);
+}
+
+#[test]
+fn a_partial_result_is_not_counted_as_finished() {
+    let mut s = store();
+    let race = key(3, 26, 1);
+    let mut partial = fixtures::result(&race);
+    fixtures::make_partial(&mut partial);
+    let mut state = |body: &Value, d, h| {
+        s.ingest(&Resource::Result(race), body, day(d).at(h, 0, 0, 0)).unwrap();
+        let r = s.race(&race).unwrap().unwrap();
+        (r.partial, r.results.len(), s.day(3, day(26)).unwrap().unwrap().day.results)
+    };
+    assert_eq!(state(&partial, 26, 12), (true, 3, 0));
+    assert_eq!(state(&fixtures::result(&race), 26, 13), (false, 8, 1));
+    assert_eq!(state(&partial, 27, 9), (false, 3, 1), "開催日より後なら、それで確定");
+    let mut entries = fixtures::program(&race);
+    for car in 3..8 {
+        entries["playerList"][car]["absent"] = json!(1);
+    }
+    s.ingest(&Resource::Program(race), &entries, day(26).at(14, 0, 0, 0)).unwrap();
+    // 4号車から後ろは欠車
+    let mut finish = |cars: &[i64]| {
+        let rows: Vec<Value> = cars
+            .iter()
+            .map(|car| {
+                json!({"carNo": car, "playerCode": format!("{car:04}"), "playerName": "架空", "order": car, "raceTime": "3.4"})
+            })
+            .collect();
+        s.ingest(&Resource::Result(race), &json!({"raceResult": rows}), day(26).at(14, 0, 0, 0)).unwrap();
+        s.race(&race).unwrap().unwrap().partial
+    };
+    assert!(finish(&[1, 2]), "3号車がいない");
+    assert!(!finish(&[1, 2, 3]), "欠車の行はなくてもよい");
+    assert!(!s.race(&key(3, 26, 2)).unwrap().unwrap().partial, "結果がない");
 }
 
 #[test]
 fn favorites_riding_today_or_tomorrow_are_listed() {
     let s = store();
-    assert_eq!(s.today(day(26)).unwrap().favorites, None, "お気に入りがない");
+    assert_eq!(s.today(morning(26)).unwrap().favorites, None, "お気に入りがない");
     let [first, last] = {
         let entries = s.race(&key(3, 26, 1)).unwrap().unwrap().entries;
         [entries[0].player_code.clone(), entries[7].player_code.clone()]
     };
     s.set_favorite(&last, true, later()).unwrap();
     s.set_favorite(&first, true, later()).unwrap();
-    let runs = |d| s.today(day(d)).unwrap().favorites.unwrap();
+    let runs = |d| s.today(morning(d)).unwrap().favorites.unwrap();
     let short: Vec<_> = runs(26).iter().map(|r| (r.race_no, r.car_no, r.has_result)).collect();
     // 発走時刻が分からない 2R は後ろ
     assert_eq!(short, [(1, 1, true), (1, 8, true), (2, 1, false), (2, 8, false)]);
@@ -212,7 +377,7 @@ fn odds_history(s: &Store, race: &RaceKey) -> (Vec<Point>, Vec<Line>) {
     let h = s.race(race).unwrap().unwrap().odds_history;
     (
         h.points.into_iter().map(|p| (p.at[5..].to_owned(), p.elapsed_s, p.closed)).collect(),
-        h.cars.into_iter().map(|c| (c.car_no, c.win)).collect(),
+        h.lines.into_iter().map(|l| (l.cars[0], l.low)).collect(),
     )
 }
 
@@ -252,6 +417,32 @@ fn odds_are_followed_until_the_vote_closes() {
             (3, vec![None, None, Some(4.0), Some(4.2)]),
         ]
     );
+}
+
+#[test]
+fn every_bet_type_can_be_followed() {
+    let mut s = store();
+    let race = key(3, 26, 1);
+    let mut fetch = |h: i8, m: i8, exacta: Value, wide: Value| {
+        let body =
+            json!({"tnsOddsList": {"1": "2.0"}, "rtwOddsList": {"1": exacta}, "widOddsList": {"1": wide}});
+        s.ingest(&Resource::Odds(race), &body, day(26).at(h, m, 0, 0)).unwrap();
+    };
+    fetch(10, 0, json!({"2": "9.9", "3": "0.0"}), json!({"2": {"min": "1.5", "max": "2.5"}}));
+    // 3号車が欠車になった
+    fetch(10, 30, json!({"2": "8.8", "3": null}), json!({"2": {"min": "1.4", "max": "2.4"}}));
+    fetch(11, 0, json!({"2": "7.7", "3": null}), json!({"2": {"min": "1.3", "max": "2.3"}}));
+    let read = |bet| {
+        let h = s.odds_history(&race, bet).unwrap();
+        assert_eq!(h.points, s.race(&race).unwrap().unwrap().odds_history.points, "どの賭式も同じ時点");
+        h.lines.into_iter().map(|l| (l.cars, l.low, l.high)).collect::<Vec<_>>()
+    };
+    let one = vec![Some(9.9), Some(8.8), Some(7.7)];
+    let none = vec![None; 3];
+    assert_eq!(read(BetType::Exacta), [(vec![1, 2], one.clone(), one), (vec![1, 3], none.clone(), none)]);
+    let (low, high) = (vec![Some(1.5), Some(1.4), Some(1.3)], vec![Some(2.5), Some(2.4), Some(2.3)]);
+    assert_eq!(read(BetType::Wide), [(vec![1, 2], low, high)]);
+    assert_eq!(read(BetType::Trio), []);
 }
 
 #[test]

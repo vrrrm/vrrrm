@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { AlertErrors, useAlerts } from "../alerts";
 import { api } from "../api";
 import { ErrorText } from "../components";
 import { importLabel } from "../format";
@@ -36,6 +37,8 @@ export default function Settings({ version }: { version: ReactNode }) {
         これから集める分だけに効きます。画面には出さず、自分の PC のデータベースに残すだけです。多くはオッズと一緒に届くので、開催から約1か月で取れなくなります。外しても、残した分は消えません。
       </p>
 
+      <AlertSettings />
+
       <h3>更新</h3>
       <label className="check">
         <input {...check("checkUpdates", api.setCheckUpdates)} /> アプリを開いたときに、新しい版があるかを確かめる
@@ -45,6 +48,52 @@ export default function Settings({ version }: { version: ReactNode }) {
 
       <Backup />
     </section>
+  );
+}
+
+function AlertSettings() {
+  const { view, change } = useAlerts();
+  const [tried, setTried] = useState(false);
+  return (
+    <>
+      <h3>締切前の知らせ</h3>
+      <AlertErrors />
+      <div className="row">
+        <label>
+          投票の締切の{" "}
+          <select
+            value={view?.minutes ?? ""}
+            disabled={!view}
+            onChange={(e) => change(() => api.setAlertMinutes(Number(e.target.value)))}
+          >
+            {view?.choices.map((m) => (
+              <option key={m} value={m}>
+                {m} 分前
+              </option>
+            ))}
+          </select>{" "}
+          に知らせる
+        </label>
+        <button
+          type="button"
+          onClick={() => {
+            setTried(true);
+            change(api.tryAlert);
+          }}
+        >
+          試しに知らせる
+        </button>
+      </div>
+      {tried && !view?.error && (
+        <p role="status">
+          Windows に通知を頼みました。出ないときは、Windows の「設定」の「システム」にある「通知」で、vrrrm
+          の通知と「応答不可」を確かめてください。
+        </p>
+      )}
+      <p className="muted">
+        「本日の開催」かレースの画面で選んだレースだけを知らせます。このアプリを開いている間だけ働き、公式サイトには何も送りません。
+      </p>
+    </>
   );
 }
 

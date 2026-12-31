@@ -20,6 +20,21 @@ const ODDS_KEPT_DAYS: i64 = 31;
 /// ミッドナイト開催の中継は 24:05 まである
 const DAY_STARTS_AT: i8 = 1;
 
+/// 当日に取った結果が、まだ途中か。`r` はレースの行。
+/// 公式サイトは、上位3台だけの、タイムのない結果を先に出すことがある。開催日より後に取ったものは、それで確定とみなす
+pub(crate) const PARTIAL_RESULT: &str = "(EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id)
+      AND EXISTS (SELECT 1 FROM resource_state s WHERE s.state = 'provisional'
+            AND s.resource = 'result/' || r.place_code || '/' || r.race_date || '/' || r.race_no)
+      AND (EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id
+                      AND x.finish_order IS NOT NULL AND x.race_ms IS NULL)
+           OR EXISTS (SELECT 1 FROM entries e WHERE e.race_id = r.race_id AND NOT e.absent AND NOT EXISTS (
+                      SELECT 1 FROM results x WHERE x.race_id = e.race_id AND x.car_no = e.car_no))))";
+
+fn is_partial(conn: &Connection, race: &RaceKey) -> Result<bool, StoreError> {
+    let sql = format!("SELECT {PARTIAL_RESULT} FROM races r WHERE race_id = ?1");
+    Ok(conn.prepare_cached(&sql)?.query_row([race.id()], |r| r.get(0)).optional()?.unwrap_or(false))
+}
+
 /// 開催の区切りで数えた今日
 fn racing_day(now: DateTime) -> Date {
     now.saturating_sub(Span::new().hours(DAY_STARTS_AT)).date()
@@ -110,8 +125,10 @@ pub(crate) fn should_fetch(
     let after_race_day = today > race.date;
     Ok(match state.as_str() {
         "final" | "gone" => false,
-        // 結果は一度出れば変わりにくいので、当日は取り直さない
-        "provisional" if !after_race_day && matches!(resource, Resource::Result(_)) => false,
+        // 結果は一度そろえば変わりにくいので、当日は取り直さない
+        "provisional" if !after_race_day && matches!(resource, Resource::Result(_)) => {
+            older_than(Span::new().minutes(SAME_DAY_MINUTES)) && is_partial(conn, race)?
+        }
         "provisional" | "empty" if after_race_day => checked_at < stamp(today.at(DAY_STARTS_AT, 0, 0, 0)),
         _ => older_than(Span::new().minutes(SAME_DAY_MINUTES)),
     })

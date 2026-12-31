@@ -1,5 +1,6 @@
 //! 収集の依頼と、進み具合の命令。中身は store と collector に任せる。
 
+use crate::clock;
 use crate::state::{Answer, AppState};
 use crate::view::race_key;
 use collector::{Limits, RunState};
@@ -78,7 +79,7 @@ pub fn overview(state: State<'_, AppState>) -> Answer<Overview> {
 
 #[tauri::command(async)]
 pub fn collector_status(state: State<'_, AppState>) -> Answer<CollectorStatus> {
-    let today = store::jst_now().date();
+    let today = clock::now().date();
     let (counts, failures, next, waiting, sent_today, halted) = state.with_store(|s| {
         let next = s.next_task(false)?.map(|t| t.job.to_string());
         Ok((
@@ -132,7 +133,7 @@ pub fn collect_recent(state: State<'_, AppState>, place: Option<u8>) -> Answer<(
 
 #[tauri::command(async)]
 pub fn collect_range(state: State<'_, AppState>, place: u8, from: String, to: String) -> Answer<()> {
-    let jobs = days(known_place(place)?, &from, &to, store::jst_now().date())?;
+    let jobs = days(known_place(place)?, &from, &to, clock::now().date())?;
     state.collect(&jobs, Priority::Past)
 }
 

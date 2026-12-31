@@ -83,6 +83,15 @@ export function timeLabel(stamp: string): string {
   return `${m}/${d} ${time.slice(0, 5)}`;
 }
 
+/** 残りの時間。1時間からは分まで、10分を切ったら秒まで。どちらも "2026-12-31T16:30:05" の形 */
+export function remaining(now: string, until: string): string {
+  const seconds = Math.max(0, (Date.parse(`${until}Z`) - Date.parse(`${now}Z`)) / 1000);
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}時間${minutes % 60}分`;
+  if (minutes >= 10) return `${minutes}分`;
+  return minutes > 0 ? `${minutes}分${seconds % 60}秒` : `${seconds}秒`;
+}
+
 /** 公式の表示と同じく、1000 倍以上は小数を出さない */
 export const oddsLabel = (odds: number) => (odds >= 1000 ? String(odds) : odds.toFixed(1));
 
@@ -94,6 +103,9 @@ export const oddsRange = (low: number | null, high: number | null) => {
 /** 着順どおりに当てる賭式だけ矢印でつなぐ */
 export const comboLabel = (bet: string, cars: readonly (number | string)[]) =>
   cars.join(bet === "rtw" || bet === "rt3" ? " → " : " - ");
+
+/** グラフの中に置く、短い買い目 */
+export const comboMark = (bet: string, cars: readonly number[]) => comboLabel(bet, cars).replaceAll(" ", "");
 
 /** 周回の順位の見出し。最後はゴール線の通過順 */
 export const lapLabel = (index: number, count: number) => (index === count - 1 ? "ゴール" : `${index + 1}周目`);

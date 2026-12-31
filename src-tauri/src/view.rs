@@ -1,10 +1,11 @@
 //! 保存したデータを画面に出す命令。サイトには何も送らない。
 
+use crate::clock;
 use crate::state::{Answer, AppState};
 use jiff::civil::Date;
 use store::{
-    DayDetail, DayPage, DayRow, MemoPage, PlayerDetail, PlayerPage, RaceDetail, RaceKey, RunFilter,
-    SearchChoices, SearchPage, SearchQuery, TodayView,
+    BetType, DayDetail, DayPage, DayRow, MemoPage, OddsHistory, PlayerDetail, PlayerPage, RaceDetail,
+    RaceKey, RunFilter, SearchChoices, SearchPage, SearchQuery, TodayView,
 };
 use tauri::State;
 
@@ -24,7 +25,7 @@ pub fn race_key(place: i64, date: &str, race_no: i64) -> Answer<RaceKey> {
 
 #[tauri::command(async)]
 pub fn today(state: State<'_, AppState>) -> Answer<TodayView> {
-    state.with_store(|s| s.today(store::jst_now().date()))
+    state.with_store(|s| s.today(clock::now()))
 }
 
 #[tauri::command(async)]
@@ -35,7 +36,7 @@ pub fn days(state: State<'_, AppState>, place: Option<i64>, limit: usize) -> Ans
 /// オッズが欠けていて、まだ取れるはずの日
 #[tauri::command(async)]
 pub fn odds_gaps(state: State<'_, AppState>, place: Option<i64>) -> Answer<Vec<DayRow>> {
-    state.with_store(|s| s.odds_gaps(place, store::jst_now()))
+    state.with_store(|s| s.odds_gaps(place, clock::now()))
 }
 
 #[tauri::command(async)]
@@ -55,6 +56,21 @@ pub fn race(
     state.with_store(|s| s.race(&key))
 }
 
+/// 1つの賭式の、すべての買い目のオッズの推移
+#[tauri::command(async)]
+pub fn odds_history(
+    state: State<'_, AppState>,
+    place: i64,
+    date: String,
+    race_no: i64,
+    bet: String,
+) -> Answer<OddsHistory> {
+    let key = race_key(place, &date, race_no)?;
+    let known = BetType::ALL.into_iter().find(|b| b.code() == bet);
+    let bet = known.ok_or_else(|| format!("賭式が正しくありません: {bet}"))?;
+    state.with_store(|s| s.odds_history(&key, bet))
+}
+
 #[tauri::command(async)]
 pub fn set_memo(
     state: State<'_, AppState>,
@@ -64,12 +80,12 @@ pub fn set_memo(
     memo: String,
 ) -> Answer<()> {
     let key = race_key(place, &date, race_no)?;
-    state.with_store(|s| s.set_memo(&key, &memo, store::jst_now()))
+    state.with_store(|s| s.set_memo(&key, &memo, clock::now()))
 }
 
 #[tauri::command(async)]
 pub fn set_player_memo(state: State<'_, AppState>, code: String, memo: String) -> Answer<()> {
-    state.with_store(|s| s.set_player_memo(&code, &memo, store::jst_now()))
+    state.with_store(|s| s.set_player_memo(&code, &memo, clock::now()))
 }
 
 /// 空白で区切った言葉が、すべて入っているメモ
@@ -95,7 +111,7 @@ pub fn player(
 
 #[tauri::command(async)]
 pub fn set_favorite(state: State<'_, AppState>, code: String, on: bool) -> Answer<()> {
-    state.with_store(|s| s.set_favorite(&code, on, store::jst_now()))
+    state.with_store(|s| s.set_favorite(&code, on, clock::now()))
 }
 
 #[tauri::command(async)]

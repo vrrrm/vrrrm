@@ -1,10 +1,12 @@
 use super::cut;
-use crate::{Store, StoreError, policy};
+use super::times::{NextRace, moment, next_race};
+use crate::policy::{self, PARTIAL_RESULT};
+use crate::{Store, StoreError};
 use jiff::{
     ToSpan,
     civil::{Date, DateTime},
 };
-use parse::{ComingMeeting, Resource};
+use parse::ComingMeeting;
 use rusqlite::{OptionalExtension, Row, named_params};
 use serde::Serialize;
 use serde_json::Value;
@@ -31,7 +33,7 @@ pub struct DayRow {
     pub final_race_no: Option<i64>,
     /// 出走表か結果のあるレースの数
     pub races: i64,
-    /// 結果のあるレースの数
+    /// 結果のそろったレースの数。途中の結果は数えない
     pub results: i64,
     pub first_start: Option<String>,
     /// 締切後のオッズがあるか、公式サイトにもうないと確かめたレースの数。`final_race_no` より少なければ、欠けている
@@ -73,10 +75,10 @@ pub struct DayDetail {
 #[serde(rename_all = "camelCase")]
 pub struct LiveMeeting {
     pub day: DayRow,
-    pub race_no: Option<i64>,
-    pub race_name: Option<String>,
-    pub distance_m: Option<i64>,
-    pub race_start_time: Option<String>,
+    /// 次に発走するレース。発走が終わったか、時刻が分からなければ `None`
+    pub next: Option<NextRace>,
+    /// 最終レースの発走時刻を過ぎた
+    pub finished: bool,
     pub live_start_time: Option<String>,
     pub live_end_time: Option<String>,
 }
@@ -149,13 +151,14 @@ fn coming_row(c: ComingMeeting) -> ComingRow {
 const ALL_DAYS: &str = "(SELECT place_code, race_date FROM race_days
                          UNION SELECT place_code, race_date FROM races)";
 
-const DAY_COLUMNS: &str =
-    "d.place_code, d.race_date, m.title, m.grade_name, m.nighter_name, rd.day_no, rd.final_race_no,
+fn day_columns() -> String {
+    format!(
+        "d.place_code, d.race_date, m.title, m.grade_name, m.nighter_name, rd.day_no, rd.final_race_no,
     (SELECT COUNT(*) FROM races r WHERE r.place_code = d.place_code AND r.race_date = d.race_date
         AND (EXISTS (SELECT 1 FROM entries e WHERE e.race_id = r.race_id)
              OR EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id))),
     (SELECT COUNT(*) FROM races r WHERE r.place_code = d.place_code AND r.race_date = d.race_date
-        AND EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id)),
+        AND EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id) AND NOT {PARTIAL_RESULT}),
     (SELECT MIN(start_time) FROM races r WHERE r.place_code = d.place_code AND r.race_date = d.race_date),
     (SELECT COUNT(*) FROM resource_state s
        LEFT JOIN raw_responses w USING (raw_id)
@@ -167,7 +170,9 @@ const DAY_COLUMNS: &str =
         AND (s.state IN ('final', 'gone')
              -- 締切の前に取ったきりのものは、最後のオッズがまだない。締切が分からなければ、その日の終わりとみなす
              OR s.state = 'provisional'
-                AND w.last_seen_at >= d.race_date || 'T' || COALESCE(r.vote_close_time, r.start_time, '24:00')))";
+                AND w.last_seen_at >= d.race_date || 'T' || COALESCE(r.vote_close_time, r.start_time, '24:00')))"
+    )
+}
 
 const DAY_JOINS: &str =
     "LEFT JOIN race_days rd ON rd.place_code = d.place_code AND rd.race_date = d.race_date
@@ -193,8 +198,9 @@ impl Store {
     /// 開催日の一覧。新しい順
     pub fn days(&self, place: Option<i64>, limit: usize) -> Result<DayPage, StoreError> {
         // 数を数えるのは、表示する行だけにする
+        let columns = day_columns();
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {DAY_COLUMNS}
+            "SELECT {columns}
                FROM (SELECT * FROM {ALL_DAYS} WHERE :place IS NULL OR place_code = :place
                       ORDER BY race_date DESC, place_code LIMIT :limit) d {DAY_JOINS}
               ORDER BY d.race_date DESC, d.place_code"
@@ -209,8 +215,9 @@ impl Store {
     /// 集めた日のうち、オッズが欠けていて、まだ公式サイトから取れるはずの日。先に取れなくなる、古い日から
     pub fn odds_gaps(&self, place: Option<i64>, now: DateTime) -> Result<Vec<DayRow>, StoreError> {
         let (from, before) = policy::odds_still_available(now);
+        let columns = day_columns();
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {DAY_COLUMNS}
+            "SELECT {columns}
                FROM (SELECT * FROM {ALL_DAYS} WHERE (:place IS NULL OR place_code = :place)
                         AND race_date >= :from AND race_date < :before) d {DAY_JOINS}
               ORDER BY d.race_date, d.place_code"
@@ -222,31 +229,34 @@ impl Store {
         Ok(days)
     }
 
-    pub fn day(&self, place: i64, date: Date) -> Result<Option<DayDetail>, StoreError> {
-        let date = date.to_string();
+    pub fn day(&self, place: i64, race_date: Date) -> Result<Option<DayDetail>, StoreError> {
+        let date = race_date.to_string();
+        let columns = day_columns();
         let day = self
             .conn
             .prepare_cached(&format!(
-                "SELECT {DAY_COLUMNS} FROM {ALL_DAYS} d {DAY_JOINS} WHERE d.place_code = ?1 AND d.race_date = ?2"
+                "SELECT {columns} FROM {ALL_DAYS} d {DAY_JOINS} WHERE d.place_code = ?1 AND d.race_date = ?2"
             ))?
             .query_row((place, &date), day_row)
             .optional()?;
         let Some(day) = day else { return Ok(None) };
+        let times = self.race_times(place, race_date, self.hold_today(race_date)?.as_ref())?;
         let races = self
             .conn
             .prepare_cached(
-                "SELECT race_no, race_name, start_time,
+                "SELECT race_no, race_name,
                         EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id),
                         EXISTS (SELECT 1 FROM user_race_memos m WHERE m.race_id = r.race_id)
                    FROM races r WHERE place_code = ?1 AND race_date = ?2 ORDER BY race_no",
             )?
             .query_map((place, &date), |r| {
+                let race_no = r.get(0)?;
                 Ok(RaceTab {
-                    race_no: r.get(0)?,
+                    race_no,
                     race_name: r.get(1)?,
-                    start_time: r.get(2)?,
-                    has_result: r.get(3)?,
-                    has_memo: r.get(4)?,
+                    start_time: times.iter().find(|t| t.race_no == race_no).and_then(|t| t.start.clone()),
+                    has_result: r.get(2)?,
+                    has_memo: r.get(3)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -265,47 +275,45 @@ impl Store {
     }
 
     /// 本日の開催。保存してあるものだけを見る
-    pub fn today(&self, today: Date) -> Result<TodayView, StoreError> {
+    pub fn today(&self, now: DateTime) -> Result<TodayView, StoreError> {
+        let today = now.date();
         let date = today.to_string();
-        let checked_at: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT checked_at FROM resource_state WHERE resource = ?1 AND substr(checked_at, 1, 10) = ?2",
-                (Resource::HoldToday.to_string(), &date),
-                |r| r.get(0),
-            )
-            .optional()?;
         // 前の日の応答に入っている時刻や「明日」は使わない
-        let body = match checked_at {
-            Some(_) => self.latest_raw(&Resource::HoldToday)?.unwrap_or_default(),
-            None => Value::Null,
-        };
-        let live = parse::live_info(&body);
-        let (coming, next) = parse::coming_meetings(&body);
-        let meetings = self
+        let hold = self.hold_today(today)?;
+        let body = hold.as_ref().map_or(&Value::Null, |(_, body)| body);
+        let live = parse::live_info(body);
+        let (coming, next) = parse::coming_meetings(body);
+        let columns = day_columns();
+        let days = self
             .conn
             .prepare_cached(&format!(
-                "SELECT {DAY_COLUMNS} FROM {ALL_DAYS} d {DAY_JOINS} WHERE d.race_date = ?1 ORDER BY d.place_code"
+                "SELECT {columns} FROM {ALL_DAYS} d {DAY_JOINS} WHERE d.race_date = ?1 ORDER BY d.place_code"
             ))?
             .query_map([&date], day_row)?
-            .map(|day| {
-                let day = day?;
-                let live = live.iter().find(|l| l.place_code == day.place).cloned();
-                Ok(LiveMeeting {
-                    race_no: live.as_ref().and_then(|l| l.race_no),
-                    race_name: live.as_ref().and_then(|l| l.race_name.clone()),
-                    distance_m: live.as_ref().and_then(|l| l.distance_m),
-                    race_start_time: live.as_ref().and_then(|l| l.race_start_time.clone()),
-                    live_start_time: live.as_ref().and_then(|l| l.live_start_time.clone()),
-                    live_end_time: live.and_then(|l| l.live_end_time),
-                    day,
-                })
-            })
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut favorites = self.favorite_runs(today)?;
+        let mut meetings = Vec::new();
+        for day in days {
+            let times = self.race_times(day.place, today, hold.as_ref())?;
+            for run in favorites.iter_mut().flatten().filter(|f| f.place == day.place && f.date == date) {
+                run.start_time =
+                    times.iter().find(|t| t.race_no == run.race_no).and_then(|t| t.start.clone());
+            }
+            let next = next_race(&times, today, now);
+            let last = times.iter().find(|t| Some(t.race_no) == day.final_race_no);
+            let live = live.iter().find(|l| l.place_code == day.place).cloned();
+            meetings.push(LiveMeeting {
+                finished: next.is_none() && last.is_some_and(|t| moment(today, t.start.as_deref()).is_some()),
+                next,
+                live_start_time: live.as_ref().and_then(|l| l.live_start_time.clone()),
+                live_end_time: live.and_then(|l| l.live_end_time),
+                day,
+            });
+        }
         Ok(TodayView {
-            favorites: self.favorite_runs(today)?,
+            favorites,
             date,
-            checked_at,
+            checked_at: hold.map(|(checked_at, _)| checked_at),
             meetings,
             tomorrow: coming.into_iter().map(coming_row).collect(),
             next: next.into_iter().map(coming_row).collect(),

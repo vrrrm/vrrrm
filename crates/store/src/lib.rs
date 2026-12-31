@@ -1,5 +1,6 @@
 //! 原本と、そこから作る表を SQLite に保存する。
 
+mod alert;
 mod backup;
 mod clock;
 mod derive;
@@ -11,10 +12,11 @@ mod raw;
 mod read;
 mod user;
 
+pub use alert::{AlertRow, AlertView};
 pub use backup::{Exported, Imported};
 pub use clock::jst_now;
 pub use error::StoreError;
-pub use parse::{RaceKey, Resource};
+pub use parse::{BetType, RaceKey, Resource};
 pub use queue::{Job, Priority, QueueCounts, Task};
 pub use read::*;
 

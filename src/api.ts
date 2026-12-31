@@ -1,11 +1,13 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { AppInfo, CollectorStatus, Licenses, Overview, SavedFile, Settings } from "./generated/app";
 import type {
+  AlertView,
   DayDetail,
   DayPage,
   DayRow,
   Imported,
   MemoPage,
+  OddsHistory,
   PlayerDetail,
   PlayerPage,
   RaceDetail,
@@ -35,6 +37,8 @@ export const api = {
   day: (place: number, date: string) => invoke<DayDetail | null>("day", { place, date }),
   race: (place: number, date: string, raceNo: number) =>
     invoke<RaceDetail | null>("race", { place, date, raceNo }),
+  oddsHistory: (place: number, date: string, raceNo: number, bet: string) =>
+    invoke<OddsHistory>("odds_history", { place, date, raceNo, bet }),
   players: (query: string, favorites: boolean) => invoke<PlayerPage>("players", { query, favorites }),
   /** `all` が偽なら、戦績は新しいほうの一部だけを返す。成績は、いつもすべての走で数える */
   player: (code: string, filter: RunFilter, all: boolean) =>
@@ -46,6 +50,13 @@ export const api = {
   setPlayerMemo: (code: string, memo: string) => invoke<void>("set_player_memo", { code, memo }),
   memos: (words: string) => invoke<MemoPage>("memos", { words }),
   setFavorite: (code: string, on: boolean) => invoke<void>("set_favorite", { code, on }),
+
+  // 締切前の知らせ。保存した時刻だけを見て、サイトには何も送らない
+  alerts: () => invoke<AlertView>("alerts"),
+  addAlert: (place: number, date: string, raceNo: number) => invoke<void>("add_alert", { place, date, raceNo }),
+  removeAlert: (place: number, date: string, raceNo: number) => invoke<void>("remove_alert", { place, date, raceNo }),
+  setAlertMinutes: (minutes: number) => invoke<void>("set_alert_minutes", { minutes }),
+  tryAlert: () => invoke<void>("try_alert"),
 
   // メモとお気に入りの控え。場所を選ばずに閉じたら null
   exportUserData: () => invoke<SavedFile | null>("export_user_data"),

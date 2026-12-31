@@ -144,6 +144,17 @@ pub fn add_accident(result: &mut Value, index: usize) {
     row["raceTime"] = Value::Null;
 }
 
+/// 上位3台だけの、タイムのない途中の結果にする。2026-12-31 の実際の応答で見た形
+pub fn make_partial(result: &mut Value) {
+    let rows = result["raceResult"].as_array_mut().expect("結果の一覧");
+    rows.truncate(3);
+    for row in rows {
+        for key in ["raceTime", "st", "retireFlag", "playerNameEn"] {
+            row[key] = Value::Null;
+        }
+    }
+}
+
 pub fn odds() -> Value {
     let price = |cars: &[usize]| format!("{}.5", cars.iter().sum::<usize>());
     let nest = |depth: usize, ordered: bool, range: bool| {

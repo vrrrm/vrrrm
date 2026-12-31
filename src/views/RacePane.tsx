@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AlertErrors, Deadline, useAlerts } from "../alerts";
 import { api, type OddsView, type RaceDetail, type Weather } from "../api";
 import { Car, ErrorText, FetchButton, PlayerLink } from "../components";
 import {
@@ -14,9 +15,13 @@ import {
 import { useQuery, useShared } from "../hooks";
 import LapChart from "../LapChart";
 import Memo from "../Memo";
-import OddsChart from "../OddsChart";
+import OddsChart, { comboKey } from "../OddsChart";
 import EntryForms from "./EntryForms";
 import VersusTable from "./VersusTable";
+
+/** 推移に出す買い目の、初めの数と、選べる数 */
+const SHOWN = 5;
+const MAX_SHOWN = 8;
 
 interface Props {
   place: number;
@@ -28,6 +33,17 @@ export default function RacePane({ place, date, raceNo }: Props) {
   const { revision } = useShared();
   const key = `${place}/${date}/${raceNo}`;
   const { data: r, error } = useQuery(key, () => api.race(place, date, raceNo), { revision });
+  const [tab, setTab] = useState("tns");
+  /** 賭式ごとに、推移に出すと選んだ買い目。なければ人気の上位 */
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const odds = r?.odds?.bets.find((b) => b.betType === tab) ?? r?.odds?.bets[0];
+  const bet = odds?.betType ?? "tns";
+  // 単勝はレースと一緒に届く。ほかの賭式は、開いたときに保存した応答をすべて読む
+  const other = useQuery(
+    r && bet !== "tns" ? `${key}/${bet}` : null,
+    () => api.oddsHistory(place, date, raceNo, bet),
+    { revision },
+  );
   if (error) return <ErrorText>{error}</ErrorText>;
   if (r === undefined) return null;
   if (r === null) return <p>このレースのデータはありません。</p>;
@@ -38,6 +54,13 @@ export default function RacePane({ place, date, raceNo }: Props) {
     r.startTime && `発走 ${r.startTime}`,
     r.voteCloseTime && `投票締切 ${r.voteCloseTime}`,
   ];
+  const ranking = (odds?.odds ?? []).filter((o) => o.low !== null).map((o) => comboKey(o.cars));
+  // 1台ずつの賭式は、票のない車も含めてすべて出せる
+  const few = (odds?.odds.length ?? 0) <= MAX_SHOWN;
+  const shown = few
+    ? (odds?.odds ?? []).map((o) => comboKey(o.cars))
+    : (picked[bet] ?? ranking.slice(0, SHOWN));
+  const history = bet === "tns" ? r.oddsHistory : other.data;
   const jobs = ["info", "program", "result", "odds"].map((kind) => `${kind}/${key}`);
   return (
     <>
@@ -53,10 +76,16 @@ export default function RacePane({ place, date, raceNo }: Props) {
           このレースを取り直す
         </FetchButton>
       </div>
+      <RaceDeadline place={place} date={date} raceNo={raceNo} time={r.voteCloseTime} checkedAt={r.timesCheckedAt} />
       <WeatherLine label="発走時" weather={r.atStart} />
       <WeatherLine label="発表時" weather={r.before} />
 
       <h4>結果</h4>
+      {r.partial && (
+        <p role="status">
+          途中の結果です。上位の車だけで、タイムなどが入っていないことがあります。残りが出ていれば、「このレースを取り直す」で入ります。
+        </p>
+      )}
       {r.results.length > 0 ? <Results rows={r.results} /> : <p className="muted">結果はまだありません。</p>}
       <LapChart laps={r.laps} results={r.results} />
       <div className="columns">
@@ -66,14 +95,40 @@ export default function RacePane({ place, date, raceNo }: Props) {
             <Payouts rows={r.payouts} />
           </div>
         )}
-        <Odds odds={r.odds} jobs={[`odds/${key}`]} onFetch={() => api.fetchOdds(place, date, raceNo)} />
+        <Odds
+          odds={r.odds}
+          bet={odds}
+          onTab={setTab}
+          jobs={[`odds/${key}`]}
+          onFetch={() => api.fetchOdds(place, date, raceNo)}
+          shown={few ? null : shown}
+          onShow={(next) => setPicked((now) => ({ ...now, [bet]: next }))}
+        />
       </div>
-      <OddsChart history={r.oddsHistory} />
+      <ErrorText>{other.error}</ErrorText>
+      {history && <OddsChart key={bet} bet={bet} history={history} shown={shown} top={ranking[0]} />}
       <h4>出走表</h4>
       {r.entries.length > 0 ? <Entries rows={r.entries} /> : <p className="muted">出走表はまだありません。</p>}
       <EntryForms entries={r.entries} />
       <VersusTable entries={r.entries} versus={r.versus} />
       <Memo memo={r.memo ?? ""} onSave={(text) => api.setMemo(place, date, raceNo, text)} />
+    </>
+  );
+}
+
+interface RaceDeadlineProps extends Props {
+  time: string | null;
+  checkedAt: string | null;
+}
+
+/** 今日のレースにだけ出す。毎秒変わるので、描き直すのはこの行だけにする */
+function RaceDeadline({ time, date, ...race }: RaceDeadlineProps) {
+  const { now } = useAlerts();
+  if (!time || date !== now.slice(0, 10)) return null;
+  return (
+    <>
+      <Deadline {...race} date={date} closeAt={`${date}T${time}:00`} />
+      <AlertErrors />
     </>
   );
 }
@@ -210,9 +265,32 @@ function Payouts({ rows }: { rows: RaceDetail["payouts"] }) {
   );
 }
 
-function Odds({ odds, jobs, onFetch }: { odds: OddsView | null; jobs: string[]; onFetch: () => Promise<void> }) {
-  const [tab, setTab] = useState("tns");
-  const bet = odds?.bets.find((b) => b.betType === tab) ?? odds?.bets[0];
+interface OddsProps {
+  odds: OddsView | null;
+  /** 選んだ賭式 */
+  bet: OddsView["bets"][number] | undefined;
+  onTab: (bet: string) => void;
+  jobs: string[];
+  onFetch: () => Promise<void>;
+  /** 推移に出している買い目。すべて出しているときは `null` で、選ぶ欄を出さない */
+  shown: string[] | null;
+  onShow: (shown: string[]) => void;
+}
+
+function Odds({ odds, bet, onTab, jobs, onFetch, shown, onShow }: OddsProps) {
+  const pick = (combo: string, label: string) => {
+    const on = shown?.includes(combo) ?? false;
+    return (
+      <input
+        type="checkbox"
+        aria-label={`${label} の推移を出す`}
+        checked={on}
+        disabled={!on && (shown?.length ?? 0) >= MAX_SHOWN}
+        title={!on && (shown?.length ?? 0) >= MAX_SHOWN ? `推移に出せるのは ${MAX_SHOWN} つまでです` : undefined}
+        onChange={() => shown && onShow(on ? shown.filter((c) => c !== combo) : [...shown, combo])}
+      />
+    );
+  };
   return (
     <div>
       <div className="heading">
@@ -231,7 +309,7 @@ function Odds({ odds, jobs, onFetch }: { odds: OddsView | null; jobs: string[]; 
                 key={b.betType}
                 type="button"
                 aria-current={b === bet || undefined}
-                onClick={() => setTab(b.betType)}
+                onClick={() => onTab(b.betType)}
               >
                 {betName(b.betType)}
               </button>
@@ -244,6 +322,7 @@ function Odds({ odds, jobs, onFetch }: { odds: OddsView | null; jobs: string[]; 
                   <th className="num">人気</th>
                   <th>買い目</th>
                   <th className="num">オッズ</th>
+                  {shown && <th>推移</th>}
                 </tr>
               </thead>
               <tbody>
@@ -252,6 +331,7 @@ function Odds({ odds, jobs, onFetch }: { odds: OddsView | null; jobs: string[]; 
                     <td className="num">{o.low === null ? "-" : i + 1}</td>
                     <td>{comboLabel(bet.betType, o.cars)}</td>
                     <td className="num">{oddsRange(o.low, o.high)}</td>
+                    {shown && <td>{pick(comboKey(o.cars), comboLabel(bet.betType, o.cars))}</td>}
                   </tr>
                 ))}
               </tbody>

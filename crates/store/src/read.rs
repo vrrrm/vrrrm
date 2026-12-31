@@ -5,6 +5,7 @@ mod memo;
 mod player;
 mod race;
 mod search;
+mod times;
 
 pub use days::{ComingRow, DayDetail, DayKey, DayPage, DayRow, FavoriteRun, LiveMeeting, RaceTab, TodayView};
 pub use memo::{MemoPage, PlayerMemoRow, RaceMemoRow};
@@ -17,6 +18,8 @@ pub use race::{
     ResultView, Sales, Weather,
 };
 pub use search::{SearchChoices, SearchPage, SearchQuery, SearchRow};
+pub use times::NextRace;
+pub(crate) use times::moment;
 
 use rusqlite::{Connection, functions::FunctionFlags};
 
