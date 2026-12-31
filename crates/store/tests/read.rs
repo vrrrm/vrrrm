@@ -1,9 +1,10 @@
 //! 画面に出す内容を、架空の応答で確かめる。
 
+use jiff::ToSpan;
 use jiff::civil::{Date, DateTime, date};
 use parse::{RaceKey, Resource, fixtures};
 use serde_json::{Value, json};
-use store::{SearchQuery, SearchRow, Store};
+use store::{RunFilter, SearchQuery, SearchRow, Store};
 
 fn later() -> DateTime {
     date(2026, 12, 29).at(19, 0, 0, 0)
@@ -273,12 +274,12 @@ fn track_conditions_are_those_at_the_start() {
     let mut s = store();
     // 発走時 5(斑)の1着と、過去成績の 1(湿)が2走(4着と事故)
     let tracks = |s: &Store| -> Vec<_> {
-        let p = s.player("0004").unwrap().unwrap();
+        let p = s.player("0004", &RunFilter::default(), Some(50)).unwrap().unwrap();
         assert_eq!(p.by_track.iter().map(|t| t.runs).sum::<i64>(), p.stats.runs, "走の数が合う");
         p.by_track.iter().map(|t| (t.situation, t.runs, t.first, t.top3)).collect()
     };
     assert_eq!(tracks(&s), [(Some(1), 2, 0, 0), (Some(5), 1, 1, 1)]);
-    let wet = &s.player("0004").unwrap().unwrap().by_track[0];
+    let wet = &s.player("0004", &RunFilter::default(), Some(50)).unwrap().unwrap().by_track[0];
     assert_eq!((wet.avg_trial_ms, wet.avg_st_ms), (Some(3420.0), Some(250.0)));
 
     // 発走時の内容がまだないとき、0 は「良」と数えず、発表時の値でも補わない
@@ -342,7 +343,7 @@ fn favorites_are_kept_even_without_a_name() {
     let page = s.players("", true, 100).unwrap();
     let got: Vec<_> = page.players.iter().map(|p| (p.name.as_str(), p.favorite)).collect();
     assert_eq!(got, [("架空　二郎", true), ("9999", true)]);
-    assert!(!s.player("0001").unwrap().unwrap().player.favorite);
+    assert!(!s.player("0001", &RunFilter::default(), Some(50)).unwrap().unwrap().player.favorite);
 }
 
 #[test]
@@ -350,7 +351,7 @@ fn a_player_page_mixes_collected_and_past_runs() {
     let mut s = store();
     let profile = Resource::Profile("0004".to_owned());
     s.ingest(&profile, &json!({"profile": {"age": 30}}), later()).unwrap();
-    let p = s.player("0004").unwrap().unwrap();
+    let p = s.player("0004", &RunFilter::default(), Some(50)).unwrap().unwrap();
     // 収集した 12/26 1R の1着と、出走表に付いてきた 12/25(4着)・10/01(事故)
     let runs: Vec<_> = p.history.rows.iter().map(|r| (&r.date[5..], r.finish_order, r.collected)).collect();
     assert_eq!(runs, [("12-26", Some(1), true), ("12-25", Some(4), false), ("10-01", None, false)]);
@@ -359,7 +360,162 @@ fn a_player_page_mixes_collected_and_past_runs() {
     assert_eq!(groups(&p.by_place), [(3, 3, 1)]);
     assert_eq!(groups(&p.by_car), [(4, 1, 1)]);
     assert_eq!(p.profile.unwrap().body["profile"]["age"], 30);
-    assert_eq!(s.player("0000").unwrap(), None);
+    assert_eq!(s.player("0000", &RunFilter::default(), Some(50)).unwrap(), None);
+}
+
+#[test]
+fn player_stats_and_history_share_the_same_runs() {
+    let mut s = store();
+    // 川口の 12/25 は、4番の選手が事故。伊勢崎の 12/24 は欠車
+    let (away, absent) = (key(2, 25, 1), key(3, 24, 1));
+    for (race, name) in [(away, "落車"), (absent, "欠車")] {
+        let mut result = fixtures::result(&race);
+        fixtures::add_accident(&mut result, 0);
+        result["raceResult"][0]["accidentName"] = json!(name);
+        s.ingest(&Resource::Info(race), &fixtures::info(&race), later()).unwrap();
+        s.ingest(&Resource::Program(race), &fixtures::program(&race), later()).unwrap();
+        s.ingest(&Resource::Result(race), &result, later()).unwrap();
+    }
+    let read = |f: RunFilter| {
+        let p = s.player("0004", &f, Some(50)).unwrap().unwrap();
+        let counted = p.history.rows.iter().filter(|r| r.counted).count() as i64;
+        assert_eq!(p.stats.runs, counted, "{f:?}");
+        assert_eq!(p.by_place.iter().map(|g| g.runs).sum::<i64>(), counted, "{f:?}");
+        assert_eq!(p.by_track.iter().map(|g| g.runs).sum::<i64>(), counted, "{f:?}");
+        assert_eq!(p.history.total, p.history.rows.len() as i64, "{f:?}");
+        p.history.rows.iter().map(|r| (r.place, r.date[5..].to_owned())).collect::<Vec<_>>()
+    };
+    let run = |place: i64, d: &str| (place, d.to_owned());
+    let q = RunFilter::default;
+    // 過去成績(12/25 と 10/01)は、伊勢崎と川口の出走表に1組ずつ付いている
+    let all = [
+        run(3, "12-26"),
+        run(3, "12-25"),
+        run(2, "12-25"),
+        run(2, "12-25"),
+        run(3, "12-24"),
+        run(3, "10-01"),
+        run(2, "10-01"),
+    ];
+    assert_eq!(read(q()), all);
+    assert_eq!(read(RunFilter { from: Some(String::new()), to: Some(String::new()), ..q() }), all);
+    let period = RunFilter { from: Some("2026-12-24".into()), to: Some("2026-12-25".into()), ..q() };
+    assert_eq!(read(period), all[1..5], "両端の日も入る");
+    assert_eq!(
+        read(RunFilter { place: Some(2), ..q() }),
+        [run(2, "12-25"), run(2, "12-25"), run(2, "10-01")]
+    );
+    let handicap = s.race(&away).unwrap().unwrap().entries[3].handicap_m;
+    let known = [run(3, "12-26"), run(2, "12-25"), run(3, "12-24")];
+    assert_eq!(read(RunFilter { handicap, ..q() }), known, "過去成績にはハンデがない");
+    assert_eq!(read(RunFilter { handicap: Some(999), ..q() }), []);
+    assert_eq!(read(RunFilter { track: Some(5), ..q() }), known);
+    assert_eq!(
+        read(RunFilter { track: Some(1), ..q() }),
+        [run(3, "12-25"), run(2, "12-25"), run(3, "10-01"), run(2, "10-01")]
+    );
+
+    let p = s.player("0004", &RunFilter { place: Some(2), ..q() }, Some(50)).unwrap().unwrap();
+    assert_eq!(p.handicaps, [handicap.unwrap()], "選択肢は、絞っても減らない");
+    let p = s.player("0004", &q(), Some(2)).unwrap().unwrap();
+    assert_eq!(
+        (p.history.rows.len(), p.history.total, p.stats.runs),
+        (2, 7, 6),
+        "成績は、出す行の数によらない"
+    );
+    assert_eq!(s.player("0004", &q(), None).unwrap().unwrap().history.rows.len(), 7);
+}
+
+#[test]
+fn every_run_can_be_listed() {
+    let mut s = store();
+    let race = key(3, 26, 3);
+    let mut program = fixtures::program(&race);
+    let run = program["latest3List"]["0004"][0].clone();
+    let many = (1..=60).map(|n| {
+        let mut run = run.clone();
+        run["raceDate"] = json!(day(1).checked_sub(n.days()).unwrap().to_string());
+        run
+    });
+    program["latest3List"]["0004"] = many.collect();
+    s.ingest(&Resource::Program(race), &program, later()).unwrap();
+    let listed = |rows| {
+        let p = s.player("0004", &RunFilter::default(), rows).unwrap().unwrap();
+        (p.history.rows.len() as i64, p.history.total, p.stats.runs)
+    };
+    let (rows, total, runs) = listed(None);
+    assert!(rows > 60 && rows == total && rows == runs, "{rows} {total} {runs}");
+    assert_eq!(listed(Some(50)), (50, total, runs));
+}
+
+#[test]
+fn trial_gap_is_averaged_over_runs_that_have_both() {
+    let mut s = store();
+    let gap = |s: &Store| {
+        let p = s.player("0004", &RunFilter::default(), Some(50)).unwrap().unwrap();
+        let expected = |track: Option<i64>| {
+            let gaps: Vec<_> = (p.history.rows.iter().filter(|r| r.situation == track))
+                .filter_map(|r| Some((r.race_ms? - r.trial_ms?) as f64))
+                .collect();
+            (!gaps.is_empty()).then(|| gaps.iter().sum::<f64>() / gaps.len() as f64)
+        };
+        for t in &p.by_track {
+            assert_eq!(t.avg_gap_ms, expected(t.situation), "{t:?}");
+        }
+        p.by_track.iter().find(|t| t.situation == Some(5)).unwrap().avg_gap_ms
+    };
+    let before = gap(&s);
+    assert!(before.is_some());
+    // 試走タイムのない走が増えても、差の平均は変わらない
+    let race = key(3, 24, 1);
+    s.ingest(&Resource::Info(race), &fixtures::info(&race), later()).unwrap();
+    let mut result = fixtures::result(&race);
+    result["raceResult"][0]["raceTime"] = json!("3.900");
+    s.ingest(&Resource::Result(race), &result, later()).unwrap();
+    assert_eq!(gap(&s), before);
+}
+
+#[test]
+fn pace_is_counted_per_handicap_from_races_with_laps() {
+    let mut s = store();
+    let pace = |s: &Store, code: &str| {
+        let p = s.player(code, &RunFilter::default(), Some(50)).unwrap().unwrap();
+        let rows = p.pace.iter();
+        rows.map(|r| (r.handicap, r.runs, r.avg_first_rank, r.avg_gain, r.led_laps, r.laps))
+            .collect::<Vec<_>>()
+    };
+    let handicap = |no: usize| s.race(&key(3, 26, 1)).unwrap().unwrap().entries[no - 1].handicap_m;
+    let (one, four) = (handicap(1), handicap(4));
+    // 架空の結果では、1〜6周目は車番の順、ゴールは 4号車が1着。過去成績の2走には周回がない
+    assert_eq!(pace(&s, "0004"), [(four, 1, 4.0, Some(3.0), 0, 6)]);
+    let first = pace(&s, "0001");
+    assert_eq!((first[0].0, first[0].4, first[0].5), (one, 6, 6), "ゴールは周に数えない");
+    assert!(first[0].3.unwrap() < 0.0, "下げた順位は負");
+
+    // 同じハンデの走は、まとめて平均する。1周目だけ8番手だった
+    let race = key(3, 23, 1);
+    let mut result = fixtures::result(&race);
+    for r in result["grandNoteList"][6]["rankList"].as_array_mut().unwrap() {
+        if r["carNo"] == "4" {
+            r["rank"] = json!(8);
+        }
+    }
+    s.ingest(&Resource::Program(race), &fixtures::program(&race), later()).unwrap();
+    s.ingest(&Resource::Result(race), &result, later()).unwrap();
+    let both = (four, 2, 6.0, Some(5.0), 0, 12);
+    assert_eq!(pace(&s, "0004"), [both]);
+
+    // 出走表のないレースは、ハンデが分からないものとして分ける。途中でやめた走は、上げた順位に入れない
+    let race = key(3, 24, 1);
+    let mut result = fixtures::result(&race);
+    fixtures::add_accident(&mut result, 0);
+    for lap in result["grandNoteList"].as_array_mut().unwrap() {
+        if lap["lapNo"].as_i64().unwrap() > 2 {
+            lap["rankList"].as_array_mut().unwrap().retain(|r| r["carNo"] != "4");
+        }
+    }
+    s.ingest(&Resource::Result(race), &result, later()).unwrap();
+    assert_eq!(pace(&s, "0004"), [both, (None, 1, 4.0, None, 0, 2)]);
 }
 
 #[test]
@@ -628,5 +784,5 @@ fn memos_are_found_by_every_word() {
     s.set_memo(&key(3, 26, 2), " ", later()).unwrap();
     s.set_player_memo("0001", "", later()).unwrap();
     assert_eq!(found("まくり"), (vec![(3, 1)], vec![]), "消したメモは出ない");
-    assert_eq!(s.player("0001").unwrap().unwrap().memo, None);
+    assert_eq!(s.player("0001", &RunFilter::default(), Some(50)).unwrap().unwrap().memo, None);
 }

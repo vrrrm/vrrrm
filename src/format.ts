@@ -49,6 +49,13 @@ export function meetingName(title: string): string {
 /** 1/1000 秒の整数を秒にする。走破タイムは3桁、試走と ST は2桁 */
 export const seconds = (ms: number | null, digits: 2 | 3) => (ms === null ? "" : (ms / 1000).toFixed(digits));
 
+/** 上げ下げの分かる数。"+1.5" "-0.3" */
+export const signed = (value: number | null) =>
+  value === null ? "-" : `${value > 0 && value.toFixed(1) !== "0.0" ? "+" : ""}${value.toFixed(1).replace(/^-0\.0$/, "0.0")}`;
+
+/** 入力欄の文字。空欄は条件にしない */
+export const numberOf = (text: string) => (text === "" ? undefined : Number(text));
+
 export const rate = (count: number, total: number) =>
   total > 0 ? `${((count / total) * 100).toFixed(1)}%` : "-";
 

@@ -1,7 +1,7 @@
-import { Activity, useContext, useState, type ReactNode } from "react";
+import { Activity, useContext, useState } from "react";
 import { api, type SearchQuery } from "../api";
-import { Car, ErrorText, PlayerLink } from "../components";
-import { BETS, dayLabel, finishLabel, meetingName, PLACES, placeName, seconds, TRACKS } from "../format";
+import { Car, Choice, ErrorText, PlayerLink } from "../components";
+import { BETS, dayLabel, finishLabel, meetingName, numberOf, PLACES, placeName, seconds, TRACKS } from "../format";
 import { LinksContext, useQuery, useShared } from "../hooks";
 import Memos from "./Memos";
 
@@ -33,24 +33,23 @@ const CARS = EIGHT.map((n) => [n, `${n}号車`] as const);
 
 /** 空欄は条件にしない */
 function toQuery(form: Form): SearchQuery {
-  const number = (s: string) => (s === "" ? undefined : Number(s));
   return {
     player: form.player,
-    place: number(form.place),
+    place: numberOf(form.place),
     from: form.from,
     to: form.to,
-    orderMin: number(form.orderMin),
-    orderMax: number(form.orderMax),
+    orderMin: numberOf(form.orderMin),
+    orderMax: numberOf(form.orderMax),
     betType: form.betType,
-    minRefund: number(form.minRefund),
+    minRefund: numberOf(form.minRefund),
     favorites: form.favorites,
     memo: form.memo,
-    distance: number(form.distance),
+    distance: numberOf(form.distance),
     nighter: form.nighter,
     raceName: form.raceName.trim(),
-    carNo: number(form.carNo),
-    handicap: number(form.handicap),
-    track: number(form.track),
+    carNo: numberOf(form.carNo),
+    handicap: numberOf(form.handicap),
+    track: numberOf(form.track),
     grade: form.grade,
   };
 }
@@ -59,29 +58,6 @@ const KINDS = [
   ["race", "レース"],
   ["memo", "メモ"],
 ] as const;
-
-interface ChoiceProps extends React.ComponentProps<"select"> {
-  label: ReactNode;
-  /** 選ばないときの表示 */
-  none?: string;
-  options: readonly (readonly [value: string | number, label: string])[];
-}
-
-function Choice({ label, none = "指定なし", options, ...select }: ChoiceProps) {
-  return (
-    <label>
-      {label}{" "}
-      <select {...select}>
-        <option value="">{none}</option>
-        {options.map(([value, text]) => (
-          <option key={value} value={value}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 
 export default function Search() {
   const [kind, setKind] = useState<(typeof KINDS)[number][0]>("race");

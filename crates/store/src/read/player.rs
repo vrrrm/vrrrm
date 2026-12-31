@@ -2,14 +2,32 @@ use super::{PLAYER_MATCH, like_patterns};
 use crate::{Store, StoreError};
 use parse::{RaceKey, Resource};
 use rusqlite::{OptionalExtension, Row, named_params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-/// 選手の画面に出す、最近の戦績の数
-const HISTORY: i64 = 50;
 
 /// 集計に数える走。走っていない欠車(「欠責」など)と、不成立のレース(着順も事故もない)は除く
 const COUNTED: &str = "(finish_order IS NOT NULL OR accident_name NOT LIKE '欠%')";
+
+/// 1人の走に、走路状態とハンデを付けて、条件で絞ったもの。
+///
+/// 走路状態は、発走時点の値だけを使う。発表時点のものは、発走までに変わることがある。発走時点の天候がまだなら、
+/// 0 は「良」ではなく未発表かもしれないので、これも使わない
+const RUNS: &str = "WITH every AS (
+    SELECT v.*,
+           COALESCE(
+               (SELECT race_situation FROM races x WHERE x.race_id = v.race_id AND race_weather IS NOT NULL),
+               (SELECT situation FROM past_runs p WHERE p.player_code = v.player_code AND p.race_id = v.race_id)
+           ) AS track,
+           (SELECT handicap_m FROM entries e WHERE e.race_id = v.race_id AND e.car_no = v.car_no) AS handicap
+      FROM player_runs v
+     WHERE v.player_code = :code
+       AND (:from IS NULL OR v.race_id / 1000 >= CAST(REPLACE(:from, '-', '') AS INTEGER))
+       AND (:to IS NULL OR v.race_id / 1000 <= CAST(REPLACE(:to, '-', '') AS INTEGER))
+       AND (:place IS NULL OR v.race_id / 100 % 10 = :place)
+), runs AS (
+    SELECT * FROM every
+     WHERE (:track IS NULL OR track = :track) AND (:handicap IS NULL OR handicap = :handicap)
+)";
 
 const TALLY: &str = "COUNT(*),
     COUNT(*) FILTER (WHERE finish_order = 1),
@@ -36,6 +54,21 @@ pub struct PlayerPage {
     pub players: Vec<PlayerRow>,
     /// 条件に合う人数。`players` より多いことがある
     pub total: i64,
+}
+
+/// 成績と戦績に数える走を絞る条件。空の項目は条件にしない
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts", optional_fields))]
+#[serde(rename_all = "camelCase", default)]
+pub struct RunFilter {
+    /// `2026-12-26` の形。両端の日も入れる
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub place: Option<i64>,
+    /// 発走したときの走路状態のコード
+    pub track: Option<i64>,
+    /// 出走表に付いてくる過去成績にはないので、指定すると集めたレースだけになる
+    pub handicap: Option<i64>,
 }
 
 /// 収集した結果と、出走表に付いてきた過去成績を合わせた集計
@@ -78,6 +111,25 @@ pub struct TrackStats {
     pub avg_trial_ms: Option<f64>,
     pub avg_race_ms: Option<f64>,
     pub avg_st_ms: Option<f64>,
+    /// 走ごとに競走タイムから試走タイムを引いた値の平均。両方ある走だけで数える
+    pub avg_gap_ms: Option<f64>,
+}
+
+/// ハンデごとのレース運び。周回ごとの順位のあるレースだけで数える
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct PaceStats {
+    /// 出走表がなく、分からない走は `None` にまとめる
+    pub handicap: Option<i64>,
+    pub runs: i64,
+    /// 1周目の終わりの順位の平均
+    pub avg_first_rank: f64,
+    /// 1周目の終わりからゴールまでに上げた順位の平均。ゴールした走だけで数える
+    pub avg_gain: Option<f64>,
+    /// 先頭で終えた周の数(ゴールは周に数えない)
+    pub led_laps: i64,
+    pub laps: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -93,8 +145,13 @@ pub struct HistoryRow {
     pub race_ms: Option<i64>,
     pub trial_ms: Option<i64>,
     pub st_ms: Option<i64>,
+    /// 発走したときの走路状態のコード
+    pub situation: Option<i64>,
+    pub handicap_m: Option<i64>,
     /// レースごと収集してあり、画面で開けるか。偽なら、出走表に付いてきた過去成績
     pub collected: bool,
+    /// 成績に数えたか。欠車と不成立は数えない
+    pub counted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -126,7 +183,10 @@ pub struct PlayerDetail {
     /// 車番は出走表に付いてくる過去成績にはないので、収集した結果だけで数える
     pub by_car: Vec<StatGroup>,
     pub by_track: Vec<TrackStats>,
+    pub pace: Vec<PaceStats>,
     pub history: History,
+    /// 条件を付けないときの、この選手のハンデ
+    pub handicaps: Vec<i64>,
     pub profile: Option<Profile>,
     pub memo: Option<String>,
 }
@@ -171,51 +231,89 @@ impl Store {
         Ok(PlayerPage { players, total })
     }
 
-    pub fn player(&self, code: &str) -> Result<Option<PlayerDetail>, StoreError> {
+    /// `rows` は、戦績を新しいほうから何走まで返すか。`None` ならすべて
+    pub fn player(
+        &self,
+        code: &str,
+        filter: &RunFilter,
+        rows: Option<usize>,
+    ) -> Result<Option<PlayerDetail>, StoreError> {
         let player = self
             .conn
             .prepare_cached(&format!("{ROWS} WHERE c.player_code = ?1"))?
             .query_row([code], player_row)
             .optional()?;
         let Some(player) = player else { return Ok(None) };
+        let handicaps = self
+            .conn
+            .prepare_cached(
+                "SELECT DISTINCT handicap_m FROM entries JOIN results USING (race_id, car_no)
+                  WHERE entries.player_code = ?1 AND handicap_m IS NOT NULL ORDER BY 1",
+            )?
+            .query_map([code], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         Ok(Some(PlayerDetail {
             player,
-            stats: self.player_stats(code)?,
-            by_place: self.stat_groups(code, "race_id / 100 % 10", "COUNT(*) DESC, 1")?,
-            by_car: self.stat_groups(code, "car_no", "1")?,
-            by_track: self.track_stats(code)?,
-            history: self.history(code)?,
+            stats: self.player_stats(code, filter)?,
+            by_place: self.stat_groups(code, filter, "race_id / 100 % 10", "COUNT(*) DESC, 1")?,
+            by_car: self.stat_groups(code, filter, "car_no", "1")?,
+            by_track: self.track_stats(code, filter)?,
+            pace: self.pace_stats(code, filter)?,
+            history: self.history(code, filter, rows)?,
+            handicaps,
             profile: self.profile(code)?,
             memo: self.player_memo(code)?,
         }))
     }
 
-    pub fn player_stats(&self, code: &str) -> Result<PlayerStats, StoreError> {
-        Ok(self
-            .conn
-            .prepare_cached(&format!(
-                "SELECT {TALLY}, COUNT(*) FILTER (WHERE accident_name IS NOT NULL), AVG(race_ms), AVG(st_ms)
-                   FROM player_runs WHERE player_code = ?1 AND {COUNTED}"
-            ))?
-            .query_row([code], |r| {
-                Ok(PlayerStats {
-                    runs: r.get(0)?,
-                    first: r.get(1)?,
-                    top2: r.get(2)?,
-                    top3: r.get(3)?,
-                    accidents: r.get(4)?,
-                    avg_race_ms: r.get(5)?,
-                    avg_st_ms: r.get(6)?,
-                })
-            })?)
+    /// 条件に合う走を読む。どの集計も戦績も、ここから選んだ同じ走を使う
+    fn runs<T>(
+        &self,
+        code: &str,
+        f: &RunFilter,
+        select: &str,
+        read: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
+    ) -> Result<Vec<T>, StoreError> {
+        let mut stmt = self.conn.prepare_cached(&format!("{RUNS} {select}"))?;
+        // 日付の入力欄は、消すと空の文字になる
+        let day = |d: &Option<String>| d.clone().filter(|d| !d.is_empty());
+        let params = named_params! {
+            ":code": code, ":from": day(&f.from), ":to": day(&f.to),
+            ":place": f.place, ":track": f.track, ":handicap": f.handicap,
+        };
+        Ok(stmt.query_map(params, read)?.collect::<Result<_, _>>()?)
     }
 
-    fn stat_groups(&self, code: &str, key: &str, order: &str) -> Result<Vec<StatGroup>, StoreError> {
-        let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {key}, {TALLY} FROM player_runs
-              WHERE player_code = ?1 AND {COUNTED} AND {key} IS NOT NULL GROUP BY 1 ORDER BY {order}"
-        ))?;
-        let rows = stmt.query_map([code], |r| {
+    pub fn player_stats(&self, code: &str, filter: &RunFilter) -> Result<PlayerStats, StoreError> {
+        let select = format!(
+            "SELECT {TALLY}, COUNT(*) FILTER (WHERE accident_name IS NOT NULL), AVG(race_ms), AVG(st_ms)
+               FROM runs WHERE {COUNTED}"
+        );
+        let rows = self.runs(code, filter, &select, |r| {
+            Ok(PlayerStats {
+                runs: r.get(0)?,
+                first: r.get(1)?,
+                top2: r.get(2)?,
+                top3: r.get(3)?,
+                accidents: r.get(4)?,
+                avg_race_ms: r.get(5)?,
+                avg_st_ms: r.get(6)?,
+            })
+        })?;
+        Ok(rows.into_iter().next().unwrap_or_default())
+    }
+
+    fn stat_groups(
+        &self,
+        code: &str,
+        filter: &RunFilter,
+        key: &str,
+        order: &str,
+    ) -> Result<Vec<StatGroup>, StoreError> {
+        let select = format!(
+            "SELECT {key}, {TALLY} FROM runs WHERE {COUNTED} AND {key} IS NOT NULL GROUP BY 1 ORDER BY {order}"
+        );
+        self.runs(code, filter, &select, |r| {
             Ok(StatGroup {
                 key: r.get(0)?,
                 runs: r.get(1)?,
@@ -223,22 +321,15 @@ impl Store {
                 top2: r.get(3)?,
                 top3: r.get(4)?,
             })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        })
     }
 
-    /// 発表時点の走路状態は、発走までに変わることがあるので使わない。発走時点の天候がまだなら、走路状態の 0 は
-    /// 「良」ではなく未発表かもしれないので、これも使わない
-    fn track_stats(&self, code: &str) -> Result<Vec<TrackStats>, StoreError> {
-        let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT COALESCE(
-                        (SELECT race_situation FROM races x WHERE x.race_id = r.race_id AND race_weather IS NOT NULL),
-                        (SELECT situation FROM past_runs p WHERE p.player_code = r.player_code AND p.race_id = r.race_id)
-                    ) AS track, {TALLY}, AVG(trial_ms), AVG(race_ms), AVG(st_ms)
-               FROM player_runs r WHERE player_code = ?1 AND {COUNTED}
-              GROUP BY track ORDER BY track IS NULL, track"
-        ))?;
-        let rows = stmt.query_map([code], |r| {
+    fn track_stats(&self, code: &str, filter: &RunFilter) -> Result<Vec<TrackStats>, StoreError> {
+        let select = format!(
+            "SELECT track, {TALLY}, AVG(trial_ms), AVG(race_ms), AVG(st_ms), AVG(race_ms - trial_ms)
+               FROM runs WHERE {COUNTED} GROUP BY track ORDER BY track IS NULL, track"
+        );
+        self.runs(code, filter, &select, |r| {
             Ok(TrackStats {
                 situation: r.get(0)?,
                 runs: r.get(1)?,
@@ -248,36 +339,81 @@ impl Store {
                 avg_trial_ms: r.get(5)?,
                 avg_race_ms: r.get(6)?,
                 avg_st_ms: r.get(7)?,
+                avg_gap_ms: r.get(8)?,
             })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        })
     }
 
-    fn history(&self, code: &str) -> Result<History, StoreError> {
-        let mut stmt = self.conn.prepare_cached(
+    /// `lap_no` の最後は周ではなく、ゴール線の通過順
+    fn pace_stats(&self, code: &str, filter: &RunFilter) -> Result<Vec<PaceStats>, StoreError> {
+        let select = format!(
+            "SELECT handicap, COUNT(*), AVG(first), AVG(first - goal), SUM(led), SUM(laps) FROM (
+                SELECT handicap,
+                       MAX(l.rank) FILTER (WHERE l.lap_no = 1) AS first,
+                       MAX(l.rank) FILTER (WHERE l.lap_no = goal_no) AS goal,
+                       COUNT(*) FILTER (WHERE l.lap_no < goal_no AND l.rank = 1) AS led,
+                       COUNT(*) FILTER (WHERE l.lap_no < goal_no) AS laps
+                  FROM (SELECT *, (SELECT MAX(lap_no) FROM lap_positions g WHERE g.race_id = runs.race_id) AS goal_no
+                          FROM runs WHERE {COUNTED})
+                  JOIN lap_positions l USING (race_id, car_no)
+                 GROUP BY race_id)
+              WHERE first IS NOT NULL GROUP BY handicap ORDER BY handicap IS NULL, handicap"
+        );
+        self.runs(code, filter, &select, |r| {
+            Ok(PaceStats {
+                handicap: r.get(0)?,
+                runs: r.get(1)?,
+                avg_first_rank: r.get(2)?,
+                avg_gain: r.get(3)?,
+                led_laps: r.get(4)?,
+                laps: r.get(5)?,
+            })
+        })
+    }
+
+    fn history(&self, code: &str, filter: &RunFilter, limit: Option<usize>) -> Result<History, StoreError> {
+        let mut total = 0;
+        // SQLite では、負の数は「すべて」
+        let limit = limit.map_or(-1, |n| i64::try_from(n).unwrap_or(-1));
+        let select = format!(
             "SELECT race_id, finish_order, accident_name, car_no, race_ms, trial_ms, st_ms, source = 'result',
-                    COUNT(*) OVER ()
-               FROM player_runs WHERE player_code = ?1 ORDER BY race_id DESC LIMIT ?2",
-        )?;
-        let mut rows = stmt.query((code, HISTORY))?;
-        let mut history = History { rows: Vec::new(), total: 0 };
-        while let Some(r) = rows.next()? {
-            let race = RaceKey::from_id(r.get(0)?)?;
-            history.total = r.get(8)?;
-            history.rows.push(HistoryRow {
-                place: race.place.into(),
-                date: race.date.to_string(),
-                race_no: race.race_no.into(),
-                finish_order: r.get(1)?,
-                accident_name: r.get(2)?,
-                car_no: r.get(3)?,
-                race_ms: r.get(4)?,
-                trial_ms: r.get(5)?,
-                st_ms: r.get(6)?,
-                collected: r.get(7)?,
-            });
-        }
-        Ok(history)
+                    track, handicap, {COUNTED}, COUNT(*) OVER ()
+               FROM runs ORDER BY race_id DESC LIMIT {limit}"
+        );
+        let rows = self.runs(code, filter, &select, |r| {
+            total = r.get(11)?;
+            Ok((
+                r.get(0)?,
+                HistoryRow {
+                    place: 0,
+                    date: String::new(),
+                    race_no: 0,
+                    finish_order: r.get(1)?,
+                    accident_name: r.get(2)?,
+                    car_no: r.get(3)?,
+                    race_ms: r.get(4)?,
+                    trial_ms: r.get(5)?,
+                    st_ms: r.get(6)?,
+                    collected: r.get(7)?,
+                    situation: r.get(8)?,
+                    handicap_m: r.get(9)?,
+                    counted: r.get::<_, Option<bool>>(10)?.unwrap_or(false),
+                },
+            ))
+        })?;
+        let rows = rows
+            .into_iter()
+            .map(|(id, row)| {
+                let race = RaceKey::from_id(id)?;
+                Ok(HistoryRow {
+                    place: race.place.into(),
+                    date: race.date.to_string(),
+                    race_no: race.race_no.into(),
+                    ..row
+                })
+            })
+            .collect::<Result<_, StoreError>>()?;
+        Ok(History { rows, total })
     }
 
     fn profile(&self, code: &str) -> Result<Option<Profile>, StoreError> {

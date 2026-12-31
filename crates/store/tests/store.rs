@@ -5,7 +5,7 @@ use parse::{RaceKey, Resource, fixtures};
 use rusqlite::{Connection, types::Value as Sql};
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use store::{Saved, Store, StoreError};
+use store::{RunFilter, Saved, Store, StoreError};
 
 /// 開催日 12/26 の3日後
 fn later() -> DateTime {
@@ -302,7 +302,7 @@ fn stats_use_past_runs_without_double_counting() {
     let mut store = Store::open_in_memory().unwrap();
     let key = fixtures::key(1);
     store.ingest(&Resource::Program(key), &fixtures::program(&key), later()).unwrap();
-    let only_past = store.player_stats("0004").unwrap();
+    let only_past = store.player_stats("0004", &RunFilter::default()).unwrap();
     assert_eq!((only_past.runs, only_past.first, only_past.accidents), (2, 0, 1));
     assert_eq!(only_past.avg_race_ms, Some(3755.0), "事故の 0.000 は平均に入れない");
 
@@ -310,7 +310,7 @@ fn stats_use_past_runs_without_double_counting() {
     // 過去成績と同じレースを収集しても、2走に数えない
     let past = RaceKey::new(3, date(2026, 12, 25), 3).unwrap();
     store.ingest(&Resource::Result(past), &fixtures::result(&past), later()).unwrap();
-    let both = store.player_stats("0004").unwrap();
+    let both = store.player_stats("0004", &RunFilter::default()).unwrap();
     assert_eq!((both.runs, both.first), (3, 2));
 }
 
@@ -339,7 +339,7 @@ fn runs_without_a_race_are_not_counted() {
     result["raceResult"][absent]["st"] = json!(null);
     store.ingest(&Resource::Result(key), &result, later()).unwrap();
 
-    let stats = store.player_stats("0004").unwrap();
+    let stats = store.player_stats("0004", &RunFilter::default()).unwrap();
     assert_eq!((stats.runs, stats.accidents, stats.avg_st_ms), (1, 1, Some(200.0)));
 }
 

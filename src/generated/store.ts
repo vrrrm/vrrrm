@@ -81,9 +81,17 @@ rows: Array<HistoryRow>, total: number, };
 
 export type HistoryRow = { place: number, date: string, raceNo: number, finishOrder: number | null, accidentName: string | null, carNo: number | null, raceMs: number | null, trialMs: number | null, stMs: number | null, 
 /**
+ * 発走したときの走路状態のコード
+ */
+situation: number | null, handicapM: number | null, 
+/**
  * レースごと収集してあり、画面で開けるか。偽なら、出走表に付いてきた過去成績
  */
-collected: boolean, };
+collected: boolean, 
+/**
+ * 成績に数えたか。欠車と不成立は数えない
+ */
+counted: boolean, };
 
 /**
  * 取り込んだ数。メモは、レースと選手の合計
@@ -151,13 +159,38 @@ export type OddsView = {
  */
 checkedAt: string, bets: Array<Sales>, };
 
+/**
+ * ハンデごとのレース運び。周回ごとの順位のあるレースだけで数える
+ */
+export type PaceStats = { 
+/**
+ * 出走表がなく、分からない走は `None` にまとめる
+ */
+handicap: number | null, runs: number, 
+/**
+ * 1周目の終わりの順位の平均
+ */
+avgFirstRank: number, 
+/**
+ * 1周目の終わりからゴールまでに上げた順位の平均。ゴールした走だけで数える
+ */
+avgGain: number | null, 
+/**
+ * 先頭で終えた周の数(ゴールは周に数えない)
+ */
+ledLaps: number, laps: number, };
+
 export type PayoutRow = { betType: string, combo: string | null, finishOrder: number | null, refundYen: number | null, popularity: number | null, votes: number | null, typeName: string | null, };
 
 export type PlayerDetail = { player: PlayerRow, stats: PlayerStats, byPlace: Array<StatGroup>, 
 /**
  * 車番は出走表に付いてくる過去成績にはないので、収集した結果だけで数える
  */
-byCar: Array<StatGroup>, byTrack: Array<TrackStats>, history: History, profile: Profile | null, memo: string | null, };
+byCar: Array<StatGroup>, byTrack: Array<TrackStats>, pace: Array<PaceStats>, history: History, 
+/**
+ * 条件を付けないときの、この選手のハンデ
+ */
+handicaps: Array<number>, profile: Profile | null, memo: string | null, };
 
 export type PlayerMemoRow = { code: string, name: string, memo: string, updatedAt: string, };
 
@@ -210,6 +243,23 @@ export type ResultView = {
  * 事故・失格・欠車は `None`
  */
 finishOrder: number | null, carNo: number, playerCode: string, playerName: string, bikeName: string | null, handicapM: number | null, trialMs: number | null, raceMs: number | null, stMs: number | null, accidentName: string | null, foulCode: string | null, };
+
+/**
+ * 成績と戦績に数える走を絞る条件。空の項目は条件にしない
+ */
+export type RunFilter = { 
+/**
+ * `2026-12-26` の形。両端の日も入れる
+ */
+from?: string, to?: string, place?: number, 
+/**
+ * 発走したときの走路状態のコード
+ */
+track?: number, 
+/**
+ * 出走表に付いてくる過去成績にはないので、指定すると集めたレースだけになる
+ */
+handicap?: number, };
 
 export type Sales = { betType: string, 
 /**
@@ -289,7 +339,11 @@ export type TrackStats = {
 /**
  * API のコード。分からない走は `None` にまとめる
  */
-situation: number | null, runs: number, first: number, top2: number, top3: number, avgTrialMs: number | null, avgRaceMs: number | null, avgStMs: number | null, };
+situation: number | null, runs: number, first: number, top2: number, top3: number, avgTrialMs: number | null, avgRaceMs: number | null, avgStMs: number | null, 
+/**
+ * 走ごとに競走タイムから試走タイムを引いた値の平均。両方ある走だけで数える
+ */
+avgGapMs: number | null, };
 
 /**
  * 同じレースに乗る2人の、これまでの対戦。`car_no` の選手から見た回数

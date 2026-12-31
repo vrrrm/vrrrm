@@ -165,6 +165,98 @@ test("結果から選手を開き、お気に入りで絞れる", async () => {
   await app.until("aside p", "3 人");
 });
 
+test("選手の成績は、絞っても戦績の行と合い、レース運びは保存した応答と同じ", async () => {
+  await openRace(12);
+  const [winner] = readRaw(demo.db, `result/3/${day}/12`).raceResult;
+  const code: string = winner.playerCode;
+  await app.click("table.results button", name(winner.playerName));
+  await app.until(".content h4", "レース運び");
+
+  // 保存した応答だけから集めた、この選手の走。集めた結果があれば、過去成績より優先する
+  interface Run {
+    place: number;
+    date: string;
+    track: number;
+    counted: boolean;
+    handicap?: number;
+    /** 周の番号の順に並べた順位。最後まで走っていれば、終わりはゴール */
+    ranks?: number[];
+    full?: boolean;
+  }
+  const runs = new Map<string, Run>();
+  const counted = (r: any) => (r.order >= 1 && r.order <= 8) || (!!r.accidentName && !r.accidentName.startsWith("欠"));
+  for (const [, body] of readAll(demo.db, "program/%")) {
+    for (const list of Object.keys(body).filter((key) => /^latest(3|10|5\w+Track)List$/.test(key))) {
+      const value = body[list][code];
+      for (const r of Array.isArray(value) ? value : (value?.raceList ?? [])) {
+        const run = { place: r.placeCode, date: r.raceDate, track: r.situationCode, counted: counted({ ...r, order: Number(r.order) }) };
+        runs.set(`${r.placeCode}/${r.raceDate}/${r.raceNo}`, run);
+      }
+    }
+  }
+  for (const [resource, { raceResult, grandNoteList }] of readAll(demo.db, "result/%")) {
+    const row = raceResult.find((r: any) => r.playerCode === code);
+    if (!row) continue;
+    const race = resource.slice("result/".length);
+    const entry = readRaw(demo.db, `program/${race}`).playerList.find((p: any) => p.playerCode === code);
+    const ranks: number[] = grandNoteList
+      .toSorted((a: any, b: any) => a.lapNo - b.lapNo)
+      .flatMap((lap: any) => lap.rankList.filter((r: any) => Number(r.carNo) === row.carNo).map((r: any) => r.rank));
+    runs.set(race, {
+      place: Number(race.split("/")[0]),
+      date: race.split("/")[1]!,
+      track: readRaw(demo.db, `info/${race}`).raceSituationCode,
+      counted: counted(row),
+      handicap: entry.handicap,
+      ranks,
+      full: ranks.length === grandNoteList.length,
+    });
+  }
+
+  const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
+  const paced = [...runs.values()].filter((r) => r.counted && r.ranks?.length);
+  const handicaps = [...new Set(paced.map((r) => r.handicap!))].sort((a, b) => a - b);
+  assert.ok(handicaps.length > 1, "ハンデで分けて比べられるデータがない");
+  const expected = handicaps.map((handicap) => {
+    const rows = paced.filter((r) => r.handicap === handicap);
+    const gain = mean(rows.filter((r) => r.full).map((r) => r.ranks![0]! - r.ranks!.at(-1)!)).toFixed(1);
+    const laps = rows.flatMap((r) => (r.full ? r.ranks!.slice(0, -1) : r.ranks!));
+    const led = laps.filter((rank) => rank === 1).length;
+    const first = mean(rows.map((r) => r.ranks![0]!)).toFixed(1);
+    return [`${handicap}m`, `${rows.length}`, first, Number(gain) > 0 ? `+${gain}` : gain, `${led} / ${laps.length}`];
+  });
+  assert.deepEqual(await app.cells("table.pace"), expected);
+
+  /** 成績の「出走」と、欠車と不成立を除いた戦績の行の数が、どちらも `test` に合う走の数になる */
+  const check = async (label: string, test: (run: Run) => boolean) => {
+    const want = [...runs.values()].filter((r) => r.counted && test(r)).length;
+    assert.ok(want > 0, `${label} で絞れるデータがない`);
+    const stats = async () => Number((await app.text(".content dl.facts dd")).split("\n")[0]);
+    for (let i = 0; i < 100 && (await stats()) !== want; i++) await app.js("new Promise((done) => setTimeout(done, 50))");
+    assert.equal(await stats(), want, `${label} の出走`);
+    const rows = await app.cells("table.history");
+    assert.equal(rows.filter((r) => r[3] !== "着なし" && !r[3]!.startsWith("欠")).length, want, `${label} の戦績`);
+    return want;
+  };
+  const all = await check("条件なし", () => true);
+  // いちばん新しい走の前の日まで
+  const before = [...runs.values()].map((r) => r.date).filter((date) => date < day).sort().at(-1)!;
+  const cases: [label: string, value: string, test: (run: Run) => boolean][] = [
+    ["戦績のハンデ", `${handicaps[0]}`, (r) => r.handicap === handicaps[0]],
+    ["戦績の場", "3", (r) => r.place === 3],
+    ["戦績の走路状態", "0", (r) => r.track === 0],
+    ["戦績の開始日", day, (r) => r.date >= day],
+    ["戦績の終了日", before, (r) => r.date <= before],
+  ];
+  for (const [label, value, test] of cases) {
+    await app.fill(`[aria-label='${label}']`, value);
+    const found = await check(label, test);
+    assert.ok(found < all, `${label} で減らない`);
+    await app.click(".filter button", "条件を消す");
+    await check("条件を消した後", () => true);
+  }
+});
+
 test("検索で見つけたレースを開ける", async () => {
   await app.click("button.tab", "検索");
   await app.click(".kinds button", "レース");

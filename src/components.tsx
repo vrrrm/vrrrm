@@ -55,3 +55,27 @@ export function FetchButton({ jobs, onFetch, children, title }: FetchProps) {
     </span>
   );
 }
+
+interface ChoiceProps extends React.ComponentProps<"select"> {
+  label: ReactNode;
+  /** 選ばないときの表示 */
+  none?: string;
+  options: readonly (readonly [value: string | number, label: string])[];
+}
+
+/** 選ばなければ空の文字になる選択肢 */
+export function Choice({ label, none = "指定なし", options, ...select }: ChoiceProps) {
+  return (
+    <label>
+      {label}{" "}
+      <select {...select}>
+        <option value="">{none}</option>
+        {options.map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

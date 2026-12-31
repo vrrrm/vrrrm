@@ -3,13 +3,16 @@
 use crate::state::{Answer, AppState};
 use jiff::civil::Date;
 use store::{
-    DayDetail, DayPage, DayRow, MemoPage, PlayerDetail, PlayerPage, RaceDetail, RaceKey, SearchChoices,
-    SearchPage, SearchQuery, TodayView,
+    DayDetail, DayPage, DayRow, MemoPage, PlayerDetail, PlayerPage, RaceDetail, RaceKey, RunFilter,
+    SearchChoices, SearchPage, SearchQuery, TodayView,
 };
 use tauri::State;
 
 /// 選手の一覧に一度に出す人数。公式の一覧は 424 人だった(2026-12-30)
 const PLAYERS: usize = 1000;
+
+/// 選手の画面に、はじめに出す戦績の数
+const HISTORY: usize = 50;
 
 fn read_date(date: &str) -> Answer<Date> {
     date.parse().map_err(|_| format!("日付が正しくありません: {date}"))
@@ -81,8 +84,13 @@ pub fn players(state: State<'_, AppState>, query: String, favorites: bool) -> An
 }
 
 #[tauri::command(async)]
-pub fn player(state: State<'_, AppState>, code: String) -> Answer<Option<PlayerDetail>> {
-    state.with_store(|s| s.player(&code))
+pub fn player(
+    state: State<'_, AppState>,
+    code: String,
+    filter: RunFilter,
+    all: bool,
+) -> Answer<Option<PlayerDetail>> {
+    state.with_store(|s| s.player(&code, &filter, (!all).then_some(HISTORY)))
 }
 
 #[tauri::command(async)]

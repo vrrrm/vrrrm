@@ -9,7 +9,8 @@ mod search;
 pub use days::{ComingRow, DayDetail, DayKey, DayPage, DayRow, FavoriteRun, LiveMeeting, RaceTab, TodayView};
 pub use memo::{MemoPage, PlayerMemoRow, RaceMemoRow};
 pub use player::{
-    History, HistoryRow, PlayerDetail, PlayerPage, PlayerRow, PlayerStats, Profile, StatGroup, TrackStats,
+    History, HistoryRow, PaceStats, PlayerDetail, PlayerPage, PlayerRow, PlayerStats, Profile, RunFilter,
+    StatGroup, TrackStats,
 };
 pub use race::{
     EntryRow, LapLine, OddsHistory, OddsLine, OddsPoint, OddsRow, OddsView, PayoutRow, RaceDetail,

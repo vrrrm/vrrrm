@@ -1,7 +1,28 @@
 import { useContext, useEffect, useState } from "react";
-import { api, type HistoryRow, type PlayerDetail, type PlayerRow, type StatGroup, type TrackStats } from "../api";
-import { Car, ErrorText, FetchButton } from "../components";
-import { dayLabel, finishLabel, personName, placeName, rate, seconds, timeLabel, trackLabel } from "../format";
+import {
+  api,
+  type HistoryRow,
+  type PaceStats,
+  type PlayerDetail,
+  type PlayerRow,
+  type StatGroup,
+  type TrackStats,
+} from "../api";
+import { Car, Choice, ErrorText, FetchButton } from "../components";
+import {
+  dayLabel,
+  finishLabel,
+  numberOf,
+  personName,
+  placeName,
+  PLACES,
+  rate,
+  seconds,
+  signed,
+  timeLabel,
+  trackLabel,
+  TRACKS,
+} from "../format";
 import { LinksContext, useQuery, useShared } from "../hooks";
 import Memo from "../Memo";
 import OrderChart from "../OrderChart";
@@ -95,14 +116,31 @@ function Star({ player: p }: { player: PlayerRow }) {
   );
 }
 
+const BLANK = { from: "", to: "", place: "", track: "", handicap: "" };
+type Filter = typeof BLANK;
+
+/** グラフに出す走の数。これより多いと、点が重なって読めない */
+const CHART = 50;
+
 function PlayerPane({ code }: { code: string }) {
   const { revision } = useShared();
-  const { data, error } = useQuery(code, () => api.player(code), { revision });
+  const [filter, setFilter] = useState(BLANK);
+  const [all, setAll] = useState(false);
+  const { data, error } = useQuery(
+    JSON.stringify([code, filter, all]),
+    () => {
+      const { from, to, place, track, handicap } = filter;
+      const numbers = { place: numberOf(place), track: numberOf(track), handicap: numberOf(handicap) };
+      return api.player(code, { from, to, ...numbers }, all);
+    },
+    { revision, keep: true },
+  );
   if (error) return <ErrorText>{error}</ErrorText>;
   if (data === undefined) return null;
   if (data === null) return <p>この選手のデータはありません。</p>;
 
   const { player: p, history, profile } = data;
+  const filtered = Object.values(filter).some(Boolean);
   const facts = [p.code, p.kana, placeName(p.homePlace), p.graduation && `${p.graduation}期`, p.retired && "引退"];
   return (
     <>
@@ -113,8 +151,11 @@ function PlayerPane({ code }: { code: string }) {
         <Star player={p} />
       </div>
       <Memo memo={data.memo ?? ""} onSave={(text) => api.setPlayerMemo(code, text)} />
+      {(filtered || history.total > 0) && (
+        <FilterForm filter={filter} onChange={setFilter} handicaps={data.handicaps} filtered={filtered} />
+      )}
       <Stats detail={data} />
-      <OrderChart rows={history.rows} />
+      <OrderChart rows={history.rows.slice(0, CHART)} />
       <h4>戦績</h4>
       {history.rows.length > 0 ? (
         <>
@@ -125,9 +166,16 @@ function PlayerPane({ code }: { code: string }) {
             。日付を押せるのは、レースごと集めた分です。ほかは出走表に付いていた過去成績です。
           </p>
           <HistoryTable rows={history.rows} />
+          {history.total > history.rows.length && (
+            <p>
+              <button type="button" onClick={() => setAll(true)}>
+                残りの {(history.total - history.rows.length).toLocaleString()} 走も出す
+              </button>
+            </p>
+          )}
         </>
       ) : (
-        <p className="muted">まだ戦績がありません。</p>
+        <p className="muted">{filtered ? "この条件に合う走はありません。" : "まだ戦績がありません。"}</p>
       )}
       <div className="heading">
         <h3>公式のプロフィール</h3>
@@ -145,7 +193,49 @@ function PlayerPane({ code }: { code: string }) {
   );
 }
 
-function Stats({ detail: { stats: s, byPlace, byCar, byTrack } }: { detail: PlayerDetail }) {
+interface FilterProps {
+  filter: Filter;
+  onChange: (filter: Filter) => void;
+  handicaps: number[];
+  filtered: boolean;
+}
+
+/** 下の成績、着順の推移、戦績に、同じ条件を使う */
+function FilterForm({ filter, onChange, handicaps, filtered }: FilterProps) {
+  const field = (name: keyof Filter) => ({
+    value: filter[name],
+    onChange: (e: { target: { value: string } }) => onChange({ ...filter, [name]: e.target.value }),
+  });
+  return (
+    <>
+      <h4>成績と戦績を絞る</h4>
+      <div className="row filter">
+        <label>
+          期間 <input type="date" aria-label="戦績の開始日" {...field("from")} />
+        </label>
+        <label>
+          〜 <input type="date" aria-label="戦績の終了日" {...field("to")} />
+        </label>
+        <Choice label="場" aria-label="戦績の場" none="全場" options={PLACES} {...field("place")} />
+        <Choice label="走路状態" aria-label="戦績の走路状態" options={Object.entries(TRACKS)} {...field("track")} />
+        <Choice
+          label="ハンデ"
+          aria-label="戦績のハンデ"
+          options={handicaps.map((m) => [m, `${m}m`])}
+          {...field("handicap")}
+        />
+        <button type="button" onClick={() => onChange(BLANK)} disabled={!filtered}>
+          条件を消す
+        </button>
+      </div>
+      {filter.handicap !== "" && (
+        <p className="muted">ハンデが分かるのは、レースごと集めた分だけです。出走表に付いていた過去成績は入りません。</p>
+      )}
+    </>
+  );
+}
+
+function Stats({ detail: { stats: s, byPlace, byCar, byTrack, pace } }: { detail: PlayerDetail }) {
   if (s.runs === 0) return null;
   const facts: [string, string][] = [
     ["出走", String(s.runs)],
@@ -176,6 +266,7 @@ function Stats({ detail: { stats: s, byPlace, byCar, byTrack } }: { detail: Play
         <Groups title="車番ごと(集めた結果だけ)" rows={byCar} label={(no) => <Car no={no} />} />
       </div>
       <Tracks rows={byTrack} />
+      <Pace rows={pace} />
     </>
   );
 }
@@ -195,6 +286,7 @@ function Tracks({ rows }: { rows: TrackStats[] }) {
             <th className="num">3連対率</th>
             <th className="num">平均試走</th>
             <th className="num">平均タイム</th>
+            <th className="num">試走との差</th>
             <th className="num">平均ST</th>
           </tr>
         </thead>
@@ -208,6 +300,7 @@ function Tracks({ rows }: { rows: TrackStats[] }) {
               <td className="num">{rate(t.top3, t.runs)}</td>
               <td className="num">{seconds(t.avgTrialMs, 2) || "-"}</td>
               <td className="num">{seconds(t.avgRaceMs, 3) || "-"}</td>
+              <td className="num">{seconds(t.avgGapMs, 3) || "-"}</td>
               <td className="num">{seconds(t.avgStMs, 2) || "-"}</td>
             </tr>
           ))}
@@ -215,6 +308,44 @@ function Tracks({ rows }: { rows: TrackStats[] }) {
       </table>
       <p className="muted">
         出走表に付いてくる過去成績は、直近の走に、湿走路などの直近の走を足したものです。出走の数は、実際に走った割合とは違います。
+        「試走との差」は、走ごとに競走タイムから試走タイムを引いて、平均したものです。
+      </p>
+    </>
+  );
+}
+
+/** 1周目からの順位の動き */
+function Pace({ rows }: { rows: PaceStats[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <h4>レース運び(周回ごとの順位がある {rows.reduce((sum, r) => sum + r.runs, 0)} 走)</h4>
+      <table className="pace">
+        <thead>
+          <tr>
+            <th>ハンデ</th>
+            <th className="num">走</th>
+            <th className="num">1周目の順位</th>
+            <th className="num">上げた順位</th>
+            <th className="num">先頭の周</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.handicap}>
+              <td>{r.handicap === null ? "不明" : `${r.handicap}m`}</td>
+              <td className="num">{r.runs}</td>
+              <td className="num">{r.avgFirstRank.toFixed(1)}</td>
+              <td className="num">{signed(r.avgGain)}</td>
+              <td className="num">
+                {r.ledLaps} / {r.laps}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted">
+        順位は平均です。「上げた順位」は、1周目の終わりからゴールまでの分で、下げたときは負の数になります。途中でやめた走は入れていません。「先頭の周」は、先頭で終えた周の数と、走った周の数です。
       </p>
     </>
   );
@@ -268,6 +399,8 @@ function HistoryTable({ rows }: { rows: HistoryRow[] }) {
           <th>R</th>
           <th>着</th>
           <th>車</th>
+          <th className="num">ハンデ</th>
+          <th>走路</th>
           <th className="num">試走</th>
           <th className="num">タイム</th>
           <th className="num">ST</th>
@@ -293,6 +426,8 @@ function HistoryTable({ rows }: { rows: HistoryRow[] }) {
             <td>{r.raceNo}R</td>
             <td>{finishLabel(r.finishOrder, r.accidentName)}</td>
             <td>{r.carNo !== null && <Car no={r.carNo} />}</td>
+            <td className="num">{r.handicapM !== null && `${r.handicapM}m`}</td>
+            <td>{trackLabel(r.situation)}</td>
             <td className="num">{seconds(r.trialMs, 2)}</td>
             <td className="num">{seconds(r.raceMs, 3)}</td>
             <td className="num">{seconds(r.stMs, 2)}</td>

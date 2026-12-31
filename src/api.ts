@@ -9,6 +9,7 @@ import type {
   PlayerDetail,
   PlayerPage,
   RaceDetail,
+  RunFilter,
   SearchChoices,
   SearchPage,
   SearchQuery,
@@ -35,7 +36,9 @@ export const api = {
   race: (place: number, date: string, raceNo: number) =>
     invoke<RaceDetail | null>("race", { place, date, raceNo }),
   players: (query: string, favorites: boolean) => invoke<PlayerPage>("players", { query, favorites }),
-  player: (code: string) => invoke<PlayerDetail | null>("player", { code }),
+  /** `all` が偽なら、戦績は新しいほうの一部だけを返す。成績は、いつもすべての走で数える */
+  player: (code: string, filter: RunFilter, all: boolean) =>
+    invoke<PlayerDetail | null>("player", { code, filter, all }),
   searchChoices: () => invoke<SearchChoices>("search_choices"),
   search: (query: SearchQuery) => invoke<SearchPage>("search", { query }),
   setMemo: (place: number, date: string, raceNo: number, memo: string) =>
