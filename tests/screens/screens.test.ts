@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { countRuns, expectedVersus, makeDemo, openApp, readAll, readRaw, removeDemo, type App } from "./app.ts";
 
 let demo: ReturnType<typeof makeDemo>;
@@ -214,6 +215,22 @@ test("検索の条件ごとの件数は、保存した応答から数えた数�
     await app.until("p", `${expected} 件`);
     assert.equal((await app.cells("table.found")).length, expected, text);
   }
+});
+
+test("設定は、続けて切り替えても、どちらも残る", async () => {
+  const settings = () => app.js(`window.__TAURI_INTERNALS__.invoke("settings")`);
+  const toggle = `document.querySelectorAll("section.narrow label.check input").forEach((e) => e.checkVisibility() && e.click())`;
+  await app.click("button.tab", "設定");
+  await app.until("label.check input:enabled");
+  assert.deepEqual(await settings(), { keepPredictions: false, checkUpdates: true });
+  await app.js(toggle);
+  await sleep(300);
+  assert.deepEqual(await settings(), { keepPredictions: true, checkUpdates: false });
+  await app.js(toggle);
+  await sleep(300);
+  assert.deepEqual(await settings(), { keepPredictions: false, checkUpdates: true });
+  await app.until("button", "ファイルに書き出す");
+  await app.until("span", "アプリの版");
 });
 
 test("ボタンを押していないので、1件も送っていない。画面のエラーもない", async () => {

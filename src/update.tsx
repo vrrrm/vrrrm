@@ -5,7 +5,7 @@ import { useShared } from "./hooks";
 
 type Check = "none" | "checking" | "latest";
 
-/** アプリの版と、新しい版の有無。開いたときに一度だけ自動で確かめる */
+/** アプリの版と、新しい版の有無。設定で止めていなければ、開いたときに一度だけ自動で確かめる */
 export function useUpdates() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [found, setFound] = useState<string | null>(null);
@@ -29,7 +29,7 @@ export function useUpdates() {
     api.appInfo().then(
       (next) => {
         setInfo(next);
-        if (next.updatable) check();
+        if (next.checkOnStart) check();
       },
       (e) => setError(String(e)),
     );

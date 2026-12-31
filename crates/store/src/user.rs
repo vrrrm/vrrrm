@@ -6,6 +6,7 @@ use parse::RaceKey;
 use rusqlite::{OptionalExtension, ToSql};
 
 const KEEP_PREDICTIONS: &str = "keep_predictions";
+const CHECK_UPDATES: &str = "check_updates";
 
 impl Store {
     pub fn set_favorite(&self, player_code: &str, on: bool, now: DateTime) -> Result<(), StoreError> {
@@ -77,6 +78,15 @@ impl Store {
 
     pub fn set_keeps_predictions(&self, keep: bool) -> Result<(), StoreError> {
         self.set_setting(KEEP_PREDICTIONS, Some(if keep { "1" } else { "0" }))
+    }
+
+    /// アプリを開いたときに、新しい版を確かめるか。初期値は確かめる
+    pub fn checks_updates(&self) -> Result<bool, StoreError> {
+        Ok(self.setting(CHECK_UPDATES)?.as_deref() != Some("0"))
+    }
+
+    pub fn set_checks_updates(&self, check: bool) -> Result<(), StoreError> {
+        self.set_setting(CHECK_UPDATES, Some(if check { "1" } else { "0" }))
     }
 
     pub(crate) fn setting(&self, key: &str) -> Result<Option<String>, StoreError> {

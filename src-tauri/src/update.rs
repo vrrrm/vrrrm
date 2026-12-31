@@ -8,18 +8,25 @@ use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "app.ts"))]
+#[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     version: String,
     /// 更新を確かめられるか。開発版と、配信元を決めていない版ではできない
     updatable: bool,
+    /// アプリを開いたときに確かめるか
+    check_on_start: bool,
 }
 
-#[tauri::command]
-pub fn app_info(app: AppHandle) -> AppInfo {
+#[tauri::command(async)]
+pub fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
     let has_source = !matches!(app.updater(), Err(Error::EmptyEndpoints));
+    let updatable = has_source && !cfg!(debug_assertions);
+    // データを開けないのは、古いアプリで開いたからかもしれない。設定を読めなければ確かめる
+    let wanted = state.with_store(|s| s.checks_updates()).unwrap_or(true);
     AppInfo {
         version: app.package_info().version.to_string(),
-        updatable: has_source && !cfg!(debug_assertions),
+        updatable,
+        check_on_start: updatable && wanted,
     }
 }
 

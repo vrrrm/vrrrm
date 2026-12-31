@@ -4,7 +4,11 @@ export type AppInfo = { version: string,
 /**
  * 更新を確かめられるか。開発版と、配信元を決めていない版ではできない
  */
-updatable: boolean, };
+updatable: boolean, 
+/**
+ * アプリを開いたときに確かめるか
+ */
+checkOnStart: boolean, };
 
 export type CollectorStatus = { state: PanelState, 
 /**
@@ -41,3 +45,13 @@ export type Overview = { schemaVersion: number, rawResponses: number, races: num
 export type PanelState = "idle" | "running" | "paused" | "halted" | "unavailable";
 
 export type SavedFile = { path: string, memos: number, favorites: number, };
+
+export type Settings = { 
+/**
+ * 公式の予想とコメントも保存する
+ */
+keepPredictions: boolean, 
+/**
+ * アプリを開いたときに、新しい版を確かめる
+ */
+checkUpdates: boolean, };

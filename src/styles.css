@@ -226,6 +226,10 @@ p {
   margin-top: 1.25rem;
 }
 
+section.narrow > h3 {
+  margin-top: 1.75rem;
+}
+
 table + h3,
 .cards + h3 {
   margin-top: 1.25rem;

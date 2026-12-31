@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { AppInfo, CollectorStatus, Licenses, Overview, SavedFile } from "./generated/app";
+import type { AppInfo, CollectorStatus, Licenses, Overview, SavedFile, Settings } from "./generated/app";
 import type {
   DayDetail,
   DayPage,
@@ -57,6 +57,10 @@ export const api = {
   pause: () => invoke<void>("collector_pause"),
   resume: () => invoke<void>("collector_resume"),
   clear: () => invoke<void>("collector_clear"),
+
+  settings: () => invoke<Settings>("settings"),
+  setKeepPredictions: (on: boolean) => invoke<void>("set_keep_predictions", { on }),
+  setCheckUpdates: (on: boolean) => invoke<void>("set_check_updates", { on }),
 
   licenses: () => invoke<Licenses>("licenses"),
 

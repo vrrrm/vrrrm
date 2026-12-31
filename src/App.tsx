@@ -8,6 +8,7 @@ import Collect, { STATES } from "./views/Collect";
 import Players from "./views/Players";
 import Races from "./views/Races";
 import Search from "./views/Search";
+import Settings from "./views/Settings";
 import Today from "./views/Today";
 
 const TABS = [
@@ -16,6 +17,7 @@ const TABS = [
   ["players", "選手"],
   ["search", "検索"],
   ["collect", "データ収集"],
+  ["settings", "設定"],
 ] as const;
 
 type Tab = (typeof TABS)[number][0];
@@ -42,11 +44,8 @@ export default function App() {
     races: <Races selected={race} />,
     players: <Players selected={player} />,
     search: <Search />,
-    collect: (
-      <Collect>
-        <AppVersion {...updates} />
-      </Collect>
-    ),
+    collect: <Collect />,
+    settings: <Settings version={<AppVersion {...updates} />} />,
   };
   return (
     <SharedProvider>

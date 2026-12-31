@@ -3,6 +3,7 @@
 mod about;
 mod backup;
 mod collect;
+mod settings;
 mod state;
 mod update;
 mod view;
@@ -76,6 +77,9 @@ fn main() {
             collect::collector_clear,
             backup::export_user_data,
             backup::import_user_data,
+            settings::settings,
+            settings::set_keep_predictions,
+            settings::set_check_updates,
             about::licenses,
             update::app_info,
             update::update_check,

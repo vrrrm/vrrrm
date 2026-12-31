@@ -391,3 +391,16 @@ fn real_responses_are_readable() {
     assert!(store.rebuild().unwrap().failed.is_empty());
     assert_eq!(dump(&db.0), before);
 }
+
+#[test]
+fn settings_have_defaults_and_can_be_changed() {
+    let store = Store::open_in_memory().unwrap();
+    let read = |s: &Store| (s.keeps_predictions().unwrap(), s.checks_updates().unwrap());
+    assert_eq!(read(&store), (false, true));
+    store.set_keeps_predictions(true).unwrap();
+    store.set_checks_updates(false).unwrap();
+    assert_eq!(read(&store), (true, false));
+    store.set_keeps_predictions(false).unwrap();
+    store.set_checks_updates(true).unwrap();
+    assert_eq!(read(&store), (false, true));
+}
