@@ -15,6 +15,7 @@ import { useQuery, useShared } from "../hooks";
 import LapChart from "../LapChart";
 import OddsChart from "../OddsChart";
 import EntryForms from "./EntryForms";
+import VersusTable from "./VersusTable";
 
 interface Props {
   place: number;
@@ -70,6 +71,7 @@ export default function RacePane({ place, date, raceNo }: Props) {
       <h4>出走表</h4>
       {r.entries.length > 0 ? <Entries rows={r.entries} /> : <p className="muted">出走表はまだありません。</p>}
       <EntryForms entries={r.entries} />
+      <VersusTable entries={r.entries} versus={r.versus} />
       <Memo place={place} date={date} raceNo={raceNo} memo={r.memo ?? ""} />
     </>
   );

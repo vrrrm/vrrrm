@@ -421,6 +421,14 @@ thead th {
   border-left: 1px solid var(--line);
 }
 
+.versus .better {
+  font-weight: 700;
+}
+
+.versus .self {
+  background: var(--raised);
+}
+
 /* 窓が狭いときは、表だけを横に動かす */
 .wide {
   overflow-x: auto;

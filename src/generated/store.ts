@@ -165,7 +165,11 @@ before: Weather,
 /**
  * 発走時点
  */
-atStart: Weather, entries: Array<EntryRow>, results: Array<ResultView>, 
+atStart: Weather, entries: Array<EntryRow>, 
+/**
+ * 前に対戦したことのある組だけ
+ */
+versus: Array<Versus>, results: Array<ResultView>, 
 /**
  * ゴールの順。周回の順位がなければ空
  */
@@ -221,5 +225,10 @@ export type TrackStats = {
  * API のコード。分からない走は `None` にまとめる
  */
 situation: number | null, runs: number, first: number, top2: number, top3: number, avgTrialMs: number | null, avgRaceMs: number | null, avgStMs: number | null, };
+
+/**
+ * 同じレースに乗る2人の、これまでの対戦。`car_no` の選手から見た回数
+ */
+export type Versus = { carNo: number, other: number, ahead: number, behind: number, tied: number, };
 
 export type Weather = { weather: string | null, temp: number | null, humid: number | null, roadTemp: number | null, situation: number | null, };

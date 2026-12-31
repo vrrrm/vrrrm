@@ -135,6 +135,18 @@ pub struct LapLine {
     pub ranks: Vec<Option<i64>>,
 }
 
+/// 同じレースに乗る2人の、これまでの対戦。`car_no` の選手から見た回数
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct Versus {
+    pub car_no: i64,
+    pub other: i64,
+    pub ahead: i64,
+    pub behind: i64,
+    pub tied: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
 #[serde(rename_all = "camelCase")]
@@ -220,6 +232,8 @@ pub struct RaceDetail {
     /// 発走時点
     pub at_start: Weather,
     pub entries: Vec<EntryRow>,
+    /// 前に対戦したことのある組だけ
+    pub versus: Vec<Versus>,
     pub results: Vec<ResultView>,
     /// ゴールの順。周回の順位がなければ空
     pub laps: Vec<LapLine>,
@@ -260,6 +274,7 @@ impl Store {
                     before: weather(4)?,
                     at_start: weather(9)?,
                     entries: Vec::new(),
+                    versus: Vec::new(),
                     results: Vec::new(),
                     laps: Vec::new(),
                     payouts: Vec::new(),
@@ -271,6 +286,7 @@ impl Store {
             .optional()?;
         let Some(mut detail) = detail else { return Ok(None) };
         detail.entries = self.entries(race)?;
+        detail.versus = self.versus(race)?;
         detail.results = self.results(race)?;
         detail.laps = self.laps(race)?;
         detail.payouts = self.payouts(race)?;
@@ -311,6 +327,33 @@ impl Store {
             }
         }
         Ok(entries)
+    }
+
+    /// 出走する選手どうしの、このレースより前の先着の回数。2人とも完走したレースだけを数える。
+    /// 事故や不成立では、どちらが速かったか分からない
+    fn versus(&self, race: &RaceKey) -> Result<Vec<Versus>, StoreError> {
+        let mut stmt = self.conn.prepare_cached(
+            "WITH runs AS MATERIALIZED (
+                 SELECT e.car_no, r.race_id, r.finish_order
+                   FROM entries e JOIN player_runs r USING (player_code)
+                  WHERE e.race_id = ?1 AND r.race_id < ?1 AND r.finish_order IS NOT NULL)
+             SELECT a.car_no, b.car_no,
+                    COUNT(*) FILTER (WHERE a.finish_order < b.finish_order),
+                    COUNT(*) FILTER (WHERE a.finish_order > b.finish_order),
+                    COUNT(*) FILTER (WHERE a.finish_order = b.finish_order)
+               FROM runs a JOIN runs b ON b.race_id = a.race_id AND b.car_no <> a.car_no
+              GROUP BY 1, 2 ORDER BY 1, 2",
+        )?;
+        let rows = stmt.query_map([race.id()], |r| {
+            Ok(Versus {
+                car_no: r.get(0)?,
+                other: r.get(1)?,
+                ahead: r.get(2)?,
+                behind: r.get(3)?,
+                tied: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// 近況は表に残していないので、出走表の表と同じ原本から読む

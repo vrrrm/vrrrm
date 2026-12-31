@@ -25,18 +25,62 @@ export function makeDemo(): { dir: string; db: string } {
   return { dir, db };
 }
 
-/** 保存した応答を、アプリを通さずに読む */
-export function readRaw(db: string, resource: string): any {
+/** 保存した応答を、アプリを通さずに読む。`resource` は LIKE の形で、名前と中身の組を古い順に返す */
+export function readAll(db: string, resource: string): [name: string, body: any][] {
   const conn = new DatabaseSync(db, { readOnly: true });
   try {
-    const row = conn
-      .prepare("SELECT body_z FROM raw_responses WHERE resource = ? ORDER BY raw_id DESC LIMIT 1")
-      .get(resource);
-    assert.ok(row, `${resource} がない`);
-    return JSON.parse(inflateSync(row["body_z"] as Uint8Array).toString());
+    return conn
+      .prepare("SELECT resource, body_z FROM raw_responses WHERE resource LIKE ? ORDER BY raw_id")
+      .all(resource)
+      .map((row) => [String(row["resource"]), JSON.parse(inflateSync(row["body_z"] as Uint8Array).toString())]);
   } finally {
     conn.close();
   }
+}
+
+export function readRaw(db: string, resource: string): any {
+  const last = readAll(db, resource).at(-1);
+  assert.ok(last, `${resource} がない`);
+  return last[1];
+}
+
+/** 保存した応答だけから数えた、選手ごとの着順。`{選手: {"日付/場/R": 着順}}`。完走した走だけ */
+export function countRuns(db: string): Map<string, Map<string, number>> {
+  const runs = new Map<string, Map<string, number>>();
+  const add = (player: string, race: [date: string, place: number | string, no: number | string], order: number) => {
+    if (order < 1 || order > 8) return;
+    if (!runs.has(player)) runs.set(player, new Map());
+    runs.get(player)!.set(`${race[0]}/${race[1]}/${String(race[2]).padStart(2, "0")}`, order);
+  };
+  for (const [, body] of readAll(db, "program/%")) {
+    for (const list of Object.keys(body).filter((key) => /^latest\d+.*List$/.test(key))) {
+      for (const [player, value] of Object.entries<any>(body[list])) {
+        for (const r of Array.isArray(value) ? value : (value.raceList ?? [])) {
+          add(player, [r.raceDate, r.placeCode, r.raceNo], Number(r.order));
+        }
+      }
+    }
+  }
+  for (const [name, body] of readAll(db, "result/%")) {
+    const [, place, date, no] = name.split("/") as [string, string, string, string];
+    for (const r of body.raceResult) add(r.playerCode, [date, place, no], r.order);
+  }
+  return runs;
+}
+
+/** 対戦成績の表に出るはずの文字 */
+export function expectedVersus(runs: ReturnType<typeof countRuns>, race: string, players: string[]): string[][] {
+  const before = (player: string) => [...(runs.get(player) ?? [])].filter(([key]) => key < race);
+  return players.map((player) =>
+    players.map((other) => {
+      if (player === other) return "";
+      const theirs = new Map(before(other));
+      const met = before(player).filter(([key]) => theirs.has(key));
+      const count = (test: (gap: number) => boolean) => met.filter(([key, order]) => test(order - theirs.get(key)!)).length;
+      const tied = count((gap) => gap === 0);
+      return met.length === 0 ? "-" : `${count((gap) => gap < 0)}-${count((gap) => gap > 0)}${tied ? ` 同着${tied}` : ""}`;
+    }),
+  );
 }
 
 async function freePort(): Promise<number> {

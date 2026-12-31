@@ -474,3 +474,36 @@ fn entries_carry_the_form_of_that_day() {
     let entry = first(&s);
     assert_eq!((entry.car_no, entry.form.unwrap().st_ms), (1, None));
 }
+
+#[test]
+fn riders_are_compared_by_the_races_before_this_one() {
+    let mut s = store();
+    // 12/26 の 2R。1R は同じ日の前のレースで、4-5-7-8-3-6-2-1 の順に着いた
+    let race = key(3, 26, 2);
+    let run = |day: &str, race_no: i64, order: &str| json!({"raceDate": day, "placeCode": 3, "raceNo": race_no, "order": order, "raceTime": "3.500"});
+    let mut body = fixtures::program(&race);
+    body["latest5WetTrackList"] = json!({});
+    body["latest3List"] = json!({
+        // 1R の結果は集めてあるので、過去成績にもあっても1回と数える。3R はこのレースより後
+        "0001": [run("2026-12-20", 5, "2"), run("2026-12-21", 5, "1"), run("2026-12-26", 1, "8"), run("2026-12-26", 3, "1")],
+        "0002": [run("2026-12-20", 5, "4"), run("2026-12-21", 5, "9"), run("2026-12-26", 3, "2")],
+        "0003": [run("2026-12-20", 5, "2"), run("2026-12-20", 6, "1")],
+    });
+    let mut fresh = Store::open_in_memory().unwrap();
+    let one = key(3, 26, 1);
+    fresh.ingest(&Resource::Result(one), &fixtures::result(&one), later()).unwrap();
+    fresh.ingest(&Resource::Program(race), &body, later()).unwrap();
+    let versus = |s: &Store, race: &RaceKey, car: i64, other: i64| {
+        let all = s.race(race).unwrap().unwrap().versus;
+        all.iter().find(|v| (v.car_no, v.other) == (car, other)).map(|v| (v.ahead, v.behind, v.tied))
+    };
+    assert_eq!(versus(&fresh, &race, 1, 2), Some((1, 1, 0)), "事故のあった 12/21 は数えない");
+    assert_eq!(versus(&fresh, &race, 2, 1), Some((1, 1, 0)), "逆から見ても同じ");
+    assert_eq!(versus(&fresh, &race, 1, 3), Some((0, 1, 1)), "同着");
+    assert_eq!(versus(&fresh, &race, 4, 1), Some((1, 0, 0)));
+    assert_eq!(fresh.race(&race).unwrap().unwrap().versus.len(), 8 * 7);
+
+    // 1R から見ると、1R 自身とその後のレースは入らない
+    s.ingest(&Resource::Program(race), &body, later()).unwrap();
+    assert_eq!(versus(&s, &one, 1, 2), Some((1, 0, 1)));
+}

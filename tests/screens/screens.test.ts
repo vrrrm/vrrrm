@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { makeDemo, openApp, readRaw, removeDemo, type App } from "./app.ts";
+import { countRuns, expectedVersus, makeDemo, openApp, readRaw, removeDemo, type App } from "./app.ts";
 
 let demo: ReturnType<typeof makeDemo>;
 let app: App;
@@ -71,6 +71,13 @@ test("近況は、出走表の応答と同じ", async () => {
   });
   assert.deepEqual((await app.cells("table.form")).map((r) => r.slice(2)), expected.map((e: any) => e.form));
   assert.deepEqual((await app.cells("table.career")).map((r) => r.slice(2)), expected.map((e: any) => e.career));
+});
+
+test("対戦成績は、保存した応答から数えた回数と同じ", async () => {
+  const players = readRaw(demo.db, `program/3/${day}/12`).playerList.map((p: any) => p.playerCode);
+  const expected = expectedVersus(countRuns(demo.db), `${day}/3/12`, players);
+  assert.ok(expected.flat().filter((cell) => /\d/.test(cell)).length > 20, "対戦が少なすぎて、確かめたことにならない");
+  assert.deepEqual((await app.cells("table.versus")).map((r) => r.slice(2)), expected);
 });
 
 test("グラフの元の値は、保存した応答と同じ", async () => {
