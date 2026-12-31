@@ -9,6 +9,7 @@ import type {
   PlayerDetail,
   PlayerPage,
   RaceDetail,
+  SearchChoices,
   SearchPage,
   SearchQuery,
   TodayView,
@@ -35,6 +36,7 @@ export const api = {
     invoke<RaceDetail | null>("race", { place, date, raceNo }),
   players: (query: string, favorites: boolean) => invoke<PlayerPage>("players", { query, favorites }),
   player: (code: string) => invoke<PlayerDetail | null>("player", { code }),
+  searchChoices: () => invoke<SearchChoices>("search_choices"),
   search: (query: SearchQuery) => invoke<SearchPage>("search", { query }),
   setMemo: (place: number, date: string, raceNo: number, memo: string) =>
     invoke<void>("set_memo", { place, date, raceNo, memo }),

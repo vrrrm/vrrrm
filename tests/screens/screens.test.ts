@@ -175,6 +175,47 @@ test("検索で見つけたレースを開ける", async () => {
   await app.until(".content h2", "伊勢崎");
 });
 
+test("検索の条件ごとの件数は、保存した応答から数えた数と同じ", async () => {
+  const results = readAll(demo.db, "result/%").map(([resource, { raceResult }]) => {
+    const race = resource.slice("result/".length);
+    return { race, info: readRaw(demo.db, `info/${race}`), players: raceResult.map((r: any) => r.playerCode) };
+  });
+  const invoke = (command: string, args: object) =>
+    app.js(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
+  const favorites = (await invoke("players", { query: "", favorites: true })).players.map((p: any) => p.code);
+  const memos = (await invoke("memos", { words: "" })).races.map((m: any) => `${m.place}/${m.date}/${m.raceNo}`);
+  type Race = (typeof results)[number];
+  const count = (test: (race: Race) => boolean, player: (code: string) => boolean = () => true) =>
+    results.filter(test).reduce((sum, r) => sum + r.players.filter(player).length, 0);
+
+  const control = async (text: string) =>
+    app.js(`(() => {
+      document.querySelectorAll("[data-test]").forEach((e) => e.removeAttribute("data-test"));
+      const label = [...document.querySelectorAll("form label")].find((e) => e.textContent.trim().startsWith(${JSON.stringify(text)}));
+      label.querySelector("input, select").setAttribute("data-test", "");
+    })()`);
+  const cases: [label: string, value: string | true, expected: number][] = [
+    ["お気に入りの選手", true, count(() => true, (code) => favorites.includes(code))],
+    ["メモのあるレース", true, count((r) => memos.includes(r.race))],
+    ["距離", "4100", count((r) => r.info.distance === 4100)],
+    ["ナイター", "ミッドナイト", count((r) => r.info.nighterName === "ミッドナイト")],
+    ["レース名", "杯 決勝", count((r) => r.info.raceName.includes("杯") && r.info.raceName.includes("決勝"))],
+  ];
+  await app.click("button.tab", "検索");
+  await app.click(".kinds button", "レース");
+  const total = count(() => true);
+  for (const [text, value, expected] of cases) {
+    assert.ok(expected > 0 && expected < total, `${text} で絞れるデータがない`);
+    await app.click("button", "条件を消す");
+    await control(text);
+    if (value === true) await app.click("[data-test]");
+    else await app.fill("[data-test]", value);
+    await app.click("button.primary", "検索");
+    await app.until("p", `${expected} 件`);
+    assert.equal((await app.cells("table.found")).length, expected, text);
+  }
+});
+
 test("ボタンを押していないので、1件も送っていない。画面のエラーもない", async () => {
   await app.click("button.tab", "データ収集");
   await app.until("main", "データ収集");

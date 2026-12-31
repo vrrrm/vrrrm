@@ -15,7 +15,7 @@ pub use race::{
     EntryRow, LapLine, OddsHistory, OddsLine, OddsPoint, OddsRow, OddsView, PayoutRow, RaceDetail,
     ResultView, Sales, Weather,
 };
-pub use search::{SearchPage, SearchQuery, SearchRow};
+pub use search::{SearchChoices, SearchPage, SearchQuery, SearchRow};
 
 use rusqlite::{Connection, functions::FunctionFlags};
 

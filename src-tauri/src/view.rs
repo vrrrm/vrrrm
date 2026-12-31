@@ -3,8 +3,8 @@
 use crate::state::{Answer, AppState};
 use jiff::civil::Date;
 use store::{
-    DayDetail, DayPage, DayRow, MemoPage, PlayerDetail, PlayerPage, RaceDetail, RaceKey, SearchPage,
-    SearchQuery, TodayView,
+    DayDetail, DayPage, DayRow, MemoPage, PlayerDetail, PlayerPage, RaceDetail, RaceKey, SearchChoices,
+    SearchPage, SearchQuery, TodayView,
 };
 use tauri::State;
 
@@ -88,6 +88,11 @@ pub fn player(state: State<'_, AppState>, code: String) -> Answer<Option<PlayerD
 #[tauri::command(async)]
 pub fn set_favorite(state: State<'_, AppState>, code: String, on: bool) -> Answer<()> {
     state.with_store(|s| s.set_favorite(&code, on, store::jst_now()))
+}
+
+#[tauri::command(async)]
+pub fn search_choices(state: State<'_, AppState>) -> Answer<SearchChoices> {
+    state.with_store(|s| s.search_choices())
 }
 
 #[tauri::command(async)]

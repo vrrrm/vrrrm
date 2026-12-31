@@ -399,6 +399,46 @@ fn search_narrows_by_each_condition() {
     assert_eq!(rows(blank).len(), 16);
 }
 
+#[test]
+fn search_narrows_by_what_the_official_site_cannot() {
+    let mut s = store();
+    let other = key(2, 25, 5);
+    s.ingest(&Resource::Result(other), &fixtures::result(&other), later()).unwrap();
+    let mut info = fixtures::info(&other);
+    for (name, value) in [
+        ("raceName", json!("８号売店　うまい焼きそば")),
+        ("distance", json!(4100)),
+        ("nighterName", json!("ミッドナイト")),
+        ("periodStartDate", json!("2026-12-25")),
+    ] {
+        info[name] = value;
+    }
+    s.ingest(&Resource::Info(other), &info, later()).unwrap();
+    s.set_favorite("0004", true, later()).unwrap();
+    s.set_memo(&key(3, 26, 1), "メモ", later()).unwrap();
+    let q = SearchQuery::default;
+    let found = |q: SearchQuery| {
+        let rows = s.search(&q).unwrap().rows;
+        let mut races: Vec<_> = rows.iter().map(|r| (r.place, r.race_no)).collect();
+        races.dedup();
+        (races, rows.len())
+    };
+    assert_eq!(found(SearchQuery { favorites: true, ..q() }), (vec![(3, 1), (2, 5)], 2));
+    assert_eq!(found(SearchQuery { memo: true, ..q() }), (vec![(3, 1)], 8));
+    assert_eq!(found(SearchQuery { distance: Some(4100), ..q() }), (vec![(2, 5)], 8));
+    assert_eq!(found(SearchQuery { distance: Some(3100), ..q() }), (vec![(3, 1)], 8));
+    assert_eq!(found(SearchQuery { nighter: Some("ミッドナイト".into()), ..q() }), (vec![(2, 5)], 8));
+    assert_eq!(found(SearchQuery { race_name: Some("やきそば".into()), ..q() }).1, 0, "漢字は読まない");
+    assert_eq!(found(SearchQuery { race_name: Some("8号 焼きそば".into()), ..q() }), (vec![(2, 5)], 8));
+    assert_eq!(
+        found(SearchQuery { favorites: true, memo: true, ..q() }),
+        (vec![(3, 1)], 1),
+        "どちらも満たす"
+    );
+    let choices = s.search_choices().unwrap();
+    assert_eq!((choices.distances, choices.nighters), (vec![3100, 4100], vec!["ミッドナイト".to_owned()]));
+}
+
 /// オッズの数と、欠けている日の一覧
 fn odds_of(s: &Store, now: DateTime) -> (i64, Vec<(i64, String)>) {
     let gaps = s.odds_gaps(None, now).unwrap();

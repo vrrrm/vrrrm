@@ -20,6 +20,24 @@ pub struct SearchQuery {
     /// `min_refund` を見る賭式。なければどの賭式でもよい
     pub bet_type: Option<String>,
     pub min_refund: Option<i64>,
+    /// お気に入りの選手だけ
+    pub favorites: bool,
+    /// レースのメモがあるものだけ
+    pub memo: bool,
+    pub distance: Option<i64>,
+    /// ナイターの名前(「ミッドナイト」など)
+    pub nighter: Option<String>,
+    /// 空白で区切った言葉が、すべて入ったレース名
+    pub race_name: Option<String>,
+}
+
+/// 集めたレースにある値。条件の選択肢にする
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct SearchChoices {
+    pub distances: Vec<i64>,
+    pub nighters: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -30,6 +48,7 @@ pub struct SearchRow {
     pub date: String,
     pub race_no: i64,
     pub title: Option<String>,
+    pub race_name: Option<String>,
     pub finish_order: Option<i64>,
     pub accident_name: Option<String>,
     pub car_no: i64,
@@ -47,19 +66,38 @@ pub struct SearchPage {
     pub has_more: bool,
 }
 
+const DAY_JOINS: &str = "LEFT JOIN race_days d ON d.place_code = r.place_code AND d.race_date = r.race_date
+               LEFT JOIN meetings m USING (meeting_id)";
+
 impl Store {
+    pub fn search_choices(&self) -> Result<SearchChoices, StoreError> {
+        let distances = self
+            .conn
+            .prepare_cached("SELECT DISTINCT distance_m FROM races WHERE distance_m IS NOT NULL ORDER BY 1")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let nighters = self
+            .conn
+            .prepare_cached(&format!(
+                "SELECT DISTINCT m.nighter_name FROM races r {DAY_JOINS}
+                  WHERE m.nighter_name IS NOT NULL ORDER BY 1"
+            ))?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(SearchChoices { distances, nighters })
+    }
+
     /// 収集した結果から探す。1行が、1人の1走
     pub fn search(&self, q: &SearchQuery) -> Result<SearchPage, StoreError> {
         let (like, kana) = like_patterns(q.player.as_deref().unwrap_or_default());
         let text = |s: &Option<String>| s.clone().filter(|s| !s.is_empty());
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT r.place_code, r.race_date, r.race_no, COALESCE(m.title, m.grade_name), x.finish_order,
-                    x.accident_name, x.car_no, x.player_code, p.name, x.race_ms, x.st_ms
+                    x.accident_name, x.car_no, x.player_code, p.name, x.race_ms, x.st_ms, r.race_name
                FROM races r
                JOIN results x USING (race_id)
                JOIN players p USING (player_code)
-               LEFT JOIN race_days d ON d.place_code = r.place_code AND d.race_date = r.race_date
-               LEFT JOIN meetings m USING (meeting_id)
+               {DAY_JOINS}
               WHERE (:like = '%%' OR x.player_code IN (SELECT player_code FROM players WHERE {PLAYER_MATCH}))
                 AND (:place IS NULL OR r.place_code = :place)
                 AND (:from IS NULL OR r.race_date >= :from)
@@ -69,6 +107,11 @@ impl Store {
                 AND (:refund IS NULL OR EXISTS (
                         SELECT 1 FROM payouts y WHERE y.race_id = r.race_id AND y.refund_yen >= :refund
                            AND (:bet IS NULL OR y.bet_type = :bet)))
+                AND (NOT :favorites OR x.player_code IN (SELECT player_code FROM user_favorites))
+                AND (NOT :memo OR r.race_id IN (SELECT race_id FROM user_race_memos))
+                AND (:distance IS NULL OR r.distance_m = :distance)
+                AND (:nighter IS NULL OR m.nighter_name = :nighter)
+                AND (:race_name IS NULL OR has_words(r.race_name, :race_name))
               ORDER BY r.race_date DESC, r.place_code, r.race_no,
                        x.finish_order IS NULL, x.finish_order, x.car_no
               LIMIT :limit"
@@ -77,6 +120,8 @@ impl Store {
             ":like": like, ":kana": kana, ":place": q.place, ":from": text(&q.from), ":to": text(&q.to),
             ":order_min": q.order_min, ":order_max": q.order_max,
             ":refund": q.min_refund, ":bet": text(&q.bet_type), ":limit": LIMIT as i64 + 1,
+            ":favorites": q.favorites, ":memo": q.memo, ":distance": q.distance,
+            ":nighter": text(&q.nighter), ":race_name": text(&q.race_name),
         };
         let rows = stmt
             .query_map(params, |r| {
@@ -85,6 +130,7 @@ impl Store {
                     date: r.get(1)?,
                     race_no: r.get(2)?,
                     title: r.get(3)?,
+                    race_name: r.get(11)?,
                     finish_order: r.get(4)?,
                     accident_name: r.get(5)?,
                     car_no: r.get(6)?,

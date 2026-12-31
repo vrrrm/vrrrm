@@ -221,6 +221,11 @@ votes: number | null,
  */
 odds: Array<OddsRow>, };
 
+/**
+ * 集めたレースにある値。条件の選択肢にする
+ */
+export type SearchChoices = { distances: Array<number>, nighters: Array<string>, };
+
 export type SearchPage = { rows: Array<SearchRow>, hasMore: boolean, };
 
 /**
@@ -230,9 +235,25 @@ export type SearchQuery = { player?: string, place?: number, from?: string, to?:
 /**
  * `min_refund` を見る賭式。なければどの賭式でもよい
  */
-betType?: string, minRefund?: number, };
+betType?: string, minRefund?: number, 
+/**
+ * お気に入りの選手だけ
+ */
+favorites: boolean, 
+/**
+ * レースのメモがあるものだけ
+ */
+memo: boolean, distance?: number, 
+/**
+ * ナイターの名前(「ミッドナイト」など)
+ */
+nighter?: string, 
+/**
+ * 空白で区切った言葉が、すべて入ったレース名
+ */
+raceName?: string, };
 
-export type SearchRow = { place: number, date: string, raceNo: number, title: string | null, finishOrder: number | null, accidentName: string | null, carNo: number, playerCode: string, playerName: string, raceMs: number | null, stMs: number | null, };
+export type SearchRow = { place: number, date: string, raceNo: number, title: string | null, raceName: string | null, finishOrder: number | null, accidentName: string | null, carNo: number, playerCode: string, playerName: string, raceMs: number | null, stMs: number | null, };
 
 /**
  * 場または車番ごとの集計

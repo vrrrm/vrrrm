@@ -60,8 +60,9 @@ const MEETINGS: [i64; 16] = [4, 6, 5, 2, 3, 4, 5, 6, 3, 2, 4, 5, 6, 3, 2, 3];
 const COLLECTED: [usize; 4] = [4, 8, 13, 15];
 /// 一昨日のうち、オッズを取り逃したレース
 const MISSED_ODDS: [usize; 3] = [4, 5, 9];
+/// ナイターだった開催。最終日の 12R だけ、距離が長い
+const NIGHT: usize = 13;
 const RACES: usize = 12;
-const DISTANCE: f64 = 3100.0;
 const HANDICAP: [i64; 8] = [0, 0, 10, 10, 20, 20, 20, 30];
 /// 昨日の 12R のオッズを取った時点(締切の何分前か)
 const ODDS_TAKEN: [i64; 10] = [150, 120, 95, 70, 50, 35, 22, 12, 6, 2];
@@ -145,6 +146,7 @@ struct Day {
     start: Date,
     day_no: i64,
     situation: i64,
+    night: bool,
 }
 
 impl Day {
@@ -152,12 +154,18 @@ impl Day {
         self.start.saturating_add((self.day_no - 1).days())
     }
 
+    /// 3100m は6周、4100m は8周
+    fn distance(&self, race_no: usize) -> i64 {
+        if self.night && self.day_no == 3 && race_no == RACES { 4100 } else { 3100 }
+    }
+
     fn meeting(&self) -> Value {
         let (grade, name) = if self.place == ISESAKI { (0, "普通開催") } else { (3, "G2") };
         let mut v = json!({
             "gradeCode": grade, "gradeName": name, "title": "見本杯オートレース", "titleCsv": "見本杯",
             "periodStartDate": self.start.to_string(),
-            "periodEndDate": self.start.saturating_add(2.days()).to_string(), "paragraphday": self.day_no
+            "periodEndDate": self.start.saturating_add(2.days()).to_string(), "paragraphday": self.day_no,
+            "nighterCode": self.night.then_some(3), "nighterName": self.night.then_some("ミッドナイト")
         });
         merge(&mut v, place(self.place));
         v
@@ -167,6 +175,7 @@ impl Day {
 /// 1レースの出走。並びは車番の順
 struct Race {
     no: usize,
+    distance: i64,
     riders: Vec<usize>,
     trial: Vec<Option<f64>>,
     /// 勝つ見込み。オッズの元にする
@@ -221,7 +230,8 @@ impl Demo {
                     17..=18 => 5,
                     _ => 2,
                 };
-                let day = Day { place, start: last.saturating_sub(2.days()), day_no, situation };
+                let day =
+                    Day { place, start: last.saturating_sub(2.days()), day_no, situation, night: m == NIGHT };
                 let newest = m == MEETINGS.len() - 1;
                 let collect = COLLECTED.contains(&m) && (day_no == 3 || newest && day_no == 2);
                 let day = if collect && newest { Day { situation: 0, ..day } } else { day };
@@ -317,11 +327,12 @@ impl Demo {
                 riders.sort_by(|a, b| self.riders[*b].pace.total_cmp(&self.riders[*a].pace));
                 let pace: Vec<f64> = riders.iter().map(|&r| self.pace(r, day.situation)).collect();
                 let trial = pace.iter().map(|p| Some(p - 0.06 + self.dice.wobble(0.008))).collect();
+                let distance = day.distance(no);
                 let expected: Vec<f64> =
-                    pace.iter().zip(HANDICAP).map(|(p, h)| p * (DISTANCE + h as f64) / 100.0).collect();
+                    pace.iter().zip(HANDICAP).map(|(p, h)| p * (distance + h) as f64 / 100.0).collect();
                 let weight: Vec<f64> = expected.iter().map(|t| ((expected[0] - t) / 0.35).exp()).collect();
                 let total: f64 = weight.iter().sum();
-                Race { no, riders, trial, chance: weight.iter().map(|w| w / total).collect() }
+                Race { no, distance, riders, trial, chance: weight.iter().map(|w| w / total).collect() }
             })
             .collect()
     }
@@ -339,6 +350,7 @@ impl Demo {
 
     fn go(&mut self, day: &Day, race: &Race, special: usize) -> Outcome {
         // 車ごとに、周の終わりとゴールに着く時刻を出す。`None` は、そこまで走れなかった
+        let goal = (race.distance / 500) as usize;
         let mut st = Vec::new();
         let mut marks: Vec<Vec<Option<f64>>> = Vec::new();
         let mut accidents: Vec<Option<&'static str>> = vec![None; 8];
@@ -347,9 +359,9 @@ impl Demo {
             let pace = self.pace(rider, day.situation) + self.dice.wobble(0.01);
             let mut at = start;
             let mut mark = Vec::new();
-            for lap in 0..7 {
-                let meters =
-                    [500.0, 100.0][usize::from(lap == 6)] + if lap == 0 { HANDICAP[car] as f64 } else { 0.0 };
+            for lap in 0..=goal {
+                let meters = [500.0, 100.0][usize::from(lap == goal)]
+                    + if lap == 0 { HANDICAP[car] as f64 } else { 0.0 };
                 at += (pace + self.dice.wobble(0.02)) * meters / 100.0;
                 mark.push(Some(at));
             }
@@ -363,13 +375,13 @@ impl Demo {
             let ran = match accidents[car] {
                 Some("落車" | "他落") => 3,
                 Some("欠責") => 0,
-                _ => 7,
+                _ => goal + 1,
             };
             mark[ran..].fill(None);
             st.push((ran > 0).then_some(start));
             marks.push(mark);
         }
-        let laps: Vec<Vec<usize>> = (0..7)
+        let laps: Vec<Vec<usize>> = (0..=goal)
             .map(|lap| {
                 let mut cars: Vec<(usize, f64)> =
                     marks.iter().enumerate().filter_map(|(car, m)| Some((car, m[lap]?))).collect();
@@ -377,12 +389,13 @@ impl Demo {
                 cars.into_iter().map(|(car, _)| car).collect()
             })
             .collect();
-        let finished: Vec<usize> = laps[6].iter().copied().filter(|&car| accidents[car].is_none()).collect();
+        let finished: Vec<usize> =
+            laps[goal].iter().copied().filter(|&car| accidents[car].is_none()).collect();
         let runs = (0..8)
             .map(|car| {
                 let order = finished.iter().position(|&c| c == car).map_or(9, |i| i + 1);
-                let meters = DISTANCE + HANDICAP[car] as f64;
-                let time = marks[car][6].zip(st[car]).map(|(goal, st)| (goal - st) * 100.0 / meters);
+                let meters = (race.distance + HANDICAP[car]) as f64;
+                let time = marks[car][goal].zip(st[car]).map(|(end, st)| (end - st) * 100.0 / meters);
                 Run {
                     date: day.date(),
                     place: day.place,
@@ -527,7 +540,7 @@ impl Demo {
 
     /// 今日は川口の初日。まだ始まっておらず、出走表と朝のオッズだけがある
     fn today(&mut self, now: DateTime) -> Done {
-        let today = Day { place: KAWAGUCHI, start: self.today, day_no: 1, situation: 0 };
+        let today = Day { place: KAWAGUCHI, start: self.today, day_no: 1, situation: 0, night: false };
         let races = self.draw(&today);
         for race in &races {
             let key = RaceKey::new(today.place, self.today, i64::try_from(race.no)?)?;
@@ -547,7 +560,7 @@ impl Demo {
             merge(&mut v, more);
             v
         };
-        let at = |place, start: Date, day_no| Day { place, start, day_no, situation: 0 };
+        let at = |place, start: Date, day_no| Day { place, start, day_no, situation: 0, night: false };
         let (start, _) = times(1);
         let now_racing = json!({
             "nowRaceNo": 1, "raceName": race_name(1), "distance": 3100, "raceStartTime": clock(start)
@@ -657,7 +670,7 @@ fn info(day: &Day, race_no: usize, run: bool) -> Value {
         _ => ("晴", 8.0, 41.0, 11.0),
     };
     let mut v = json!({
-        "raceNo": race_no, "raceName": race_name(race_no), "distance": 3100, "classCode": 1, "finalRaceNo": RACES,
+        "raceNo": race_no, "raceName": race_name(race_no), "distance": day.distance(race_no), "classCode": 1, "finalRaceNo": RACES,
         "raceStartTime": clock(start), "telvoteTime": clock(close),
         "weather": weather, "temp": format!("{temp:.1}"), "humid": format!("{humid:.1}"),
         "roadtemp": format!("{road:.1}"), "situationCode": day.situation,

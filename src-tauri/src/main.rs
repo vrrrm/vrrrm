@@ -58,6 +58,7 @@ fn main() {
             view::players,
             view::player,
             view::set_favorite,
+            view::search_choices,
             view::search,
             collect::overview,
             collect::collector_status,
