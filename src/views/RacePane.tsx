@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { api, type OddsView, type RaceDetail, type Weather } from "../api";
 import { Car, ErrorText, FetchButton, PlayerLink } from "../components";
 import {
@@ -13,6 +13,7 @@ import {
 } from "../format";
 import { useQuery, useShared } from "../hooks";
 import LapChart from "../LapChart";
+import Memo from "../Memo";
 import OddsChart from "../OddsChart";
 import EntryForms from "./EntryForms";
 import VersusTable from "./VersusTable";
@@ -72,7 +73,7 @@ export default function RacePane({ place, date, raceNo }: Props) {
       {r.entries.length > 0 ? <Entries rows={r.entries} /> : <p className="muted">出走表はまだありません。</p>}
       <EntryForms entries={r.entries} />
       <VersusTable entries={r.entries} versus={r.versus} />
-      <Memo place={place} date={date} raceNo={raceNo} memo={r.memo ?? ""} />
+      <Memo memo={r.memo ?? ""} onSave={(text) => api.setMemo(place, date, raceNo, text)} />
     </>
   );
 }
@@ -260,42 +261,5 @@ function Odds({ odds, jobs, onFetch }: { odds: OddsView | null; jobs: string[]; 
         </>
       )}
     </div>
-  );
-}
-
-/** 入力が止まるか、欄の外を押すと保存する */
-function Memo({ place, date, raceNo, memo }: Props & { memo: string }) {
-  const [text, setText] = useState(memo);
-  const [saved, setSaved] = useState(memo);
-  const [error, setError] = useState<string | null>(null);
-  // 前の保存が終わってから次を送り、古い内容で上書きしない
-  const last = useRef<Promise<void>>(Promise.resolve());
-
-  const save = () => {
-    if (text === saved) return;
-    last.current = last.current
-      .then(() => api.setMemo(place, date, raceNo, text))
-      .then(
-        () => {
-          setSaved(text);
-          setError(null);
-        },
-        (e) => setError(`メモを保存できませんでした。${e}`),
-      );
-  };
-  useEffect(() => {
-    const timer = setTimeout(save, 800);
-    return () => clearTimeout(timer);
-  }, [text]);
-
-  return (
-    <>
-      <h4>
-        <label htmlFor="memo">メモ</label>
-      </h4>
-      <textarea id="memo" rows={3} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} />
-      <p className="muted">{text !== saved ? "入力中" : saved !== "" ? "保存しました" : "入力すると自動で保存します"}</p>
-      <ErrorText>{error}</ErrorText>
-    </>
   );
 }

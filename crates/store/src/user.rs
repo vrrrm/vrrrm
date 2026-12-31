@@ -3,7 +3,7 @@
 use crate::{Store, StoreError, clock::stamp};
 use jiff::civil::DateTime;
 use parse::RaceKey;
-use rusqlite::OptionalExtension;
+use rusqlite::{OptionalExtension, ToSql};
 
 const KEEP_PREDICTIONS: &str = "keep_predictions";
 
@@ -28,22 +28,45 @@ impl Store {
 
     /// 空白だけのメモは削除として扱う
     pub fn set_memo(&self, race: &RaceKey, memo: &str, now: DateTime) -> Result<(), StoreError> {
+        self.write_memo("user_race_memos", "race_id", race.id(), memo, now)
+    }
+
+    pub fn memo(&self, race: &RaceKey) -> Result<Option<String>, StoreError> {
+        self.read_memo("user_race_memos", "race_id", race.id())
+    }
+
+    /// 空白だけのメモは削除として扱う
+    pub fn set_player_memo(&self, player_code: &str, memo: &str, now: DateTime) -> Result<(), StoreError> {
+        self.write_memo("user_player_memos", "player_code", player_code, memo, now)
+    }
+
+    pub fn player_memo(&self, player_code: &str) -> Result<Option<String>, StoreError> {
+        self.read_memo("user_player_memos", "player_code", player_code)
+    }
+
+    fn write_memo(
+        &self,
+        table: &str,
+        key: &str,
+        id: impl ToSql,
+        memo: &str,
+        now: DateTime,
+    ) -> Result<(), StoreError> {
         if memo.trim().is_empty() {
-            self.conn.execute("DELETE FROM user_race_memos WHERE race_id = ?1", [race.id()])?;
+            self.conn.execute(&format!("DELETE FROM {table} WHERE {key} = ?1"), [id])?;
         } else {
             self.conn.execute(
-                "INSERT INTO user_race_memos (race_id, memo, updated_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (race_id) DO UPDATE SET memo = excluded.memo, updated_at = excluded.updated_at",
-                (race.id(), memo, stamp(now)),
+                &format!("INSERT OR REPLACE INTO {table} ({key}, memo, updated_at) VALUES (?1, ?2, ?3)"),
+                (id, memo, stamp(now)),
             )?;
         }
         Ok(())
     }
 
-    pub fn memo(&self, race: &RaceKey) -> Result<Option<String>, StoreError> {
+    fn read_memo(&self, table: &str, key: &str, id: impl ToSql) -> Result<Option<String>, StoreError> {
         Ok(self
             .conn
-            .query_row("SELECT memo FROM user_race_memos WHERE race_id = ?1", [race.id()], |r| r.get(0))
+            .query_row(&format!("SELECT memo FROM {table} WHERE {key} = ?1"), [id], |r| r.get(0))
             .optional()?)
     }
 

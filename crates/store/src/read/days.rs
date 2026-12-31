@@ -50,6 +50,7 @@ pub struct RaceTab {
     pub race_name: Option<String>,
     pub start_time: Option<String>,
     pub has_result: bool,
+    pub has_memo: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -177,7 +178,8 @@ impl Store {
             .conn
             .prepare_cached(
                 "SELECT race_no, race_name, start_time,
-                        EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id)
+                        EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id),
+                        EXISTS (SELECT 1 FROM user_race_memos m WHERE m.race_id = r.race_id)
                    FROM races r WHERE place_code = ?1 AND race_date = ?2 ORDER BY race_no",
             )?
             .query_map((place, &date), |r| {
@@ -186,6 +188,7 @@ impl Store {
                     race_name: r.get(1)?,
                     start_time: r.get(2)?,
                     has_result: r.get(3)?,
+                    has_memo: r.get(4)?,
                 })
             })?
             .collect::<Result<_, _>>()?;

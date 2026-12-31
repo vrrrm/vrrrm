@@ -1,8 +1,9 @@
-import { useContext, useState } from "react";
+import { Activity, useContext, useState } from "react";
 import { api, type SearchQuery } from "../api";
 import { Car, ErrorText, PlayerLink } from "../components";
 import { BETS, dayLabel, finishLabel, PLACES, placeName, seconds } from "../format";
 import { LinksContext, useQuery } from "../hooks";
+import Memos from "./Memos";
 
 const BLANK = { player: "", place: "", from: "", to: "", orderMin: "", orderMax: "", betType: "", minRefund: "" };
 const ORDERS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -22,7 +23,34 @@ function toQuery(form: typeof BLANK): SearchQuery {
   };
 }
 
+const KINDS = [
+  ["race", "レース"],
+  ["memo", "メモ"],
+] as const;
+
 export default function Search() {
+  const [kind, setKind] = useState<(typeof KINDS)[number][0]>("race");
+  const views = { race: <RaceSearch />, memo: <Memos /> };
+  return (
+    <>
+      <div className="chips kinds">
+        {KINDS.map(([key, label]) => (
+          <button key={key} type="button" aria-current={kind === key || undefined} onClick={() => setKind(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {/* 隠すだけにして、入れた条件を残す */}
+      {KINDS.map(([key]) => (
+        <Activity key={key} mode={kind === key ? "visible" : "hidden"}>
+          {views[key]}
+        </Activity>
+      ))}
+    </>
+  );
+}
+
+function RaceSearch() {
   const { openRace } = useContext(LinksContext);
   const [form, setForm] = useState(BLANK);
   const [submitted, setSubmitted] = useState<{ query: SearchQuery; count: number } | null>(null);

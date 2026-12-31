@@ -3,8 +3,8 @@
 use crate::state::{Answer, AppState};
 use jiff::civil::Date;
 use store::{
-    DayDetail, DayPage, DayRow, PlayerDetail, PlayerPage, RaceDetail, RaceKey, SearchPage, SearchQuery,
-    TodayView,
+    DayDetail, DayPage, DayRow, MemoPage, PlayerDetail, PlayerPage, RaceDetail, RaceKey, SearchPage,
+    SearchQuery, TodayView,
 };
 use tauri::State;
 
@@ -62,6 +62,17 @@ pub fn set_memo(
 ) -> Answer<()> {
     let key = race_key(place, &date, race_no)?;
     state.with_store(|s| s.set_memo(&key, &memo, store::jst_now()))
+}
+
+#[tauri::command(async)]
+pub fn set_player_memo(state: State<'_, AppState>, code: String, memo: String) -> Answer<()> {
+    state.with_store(|s| s.set_player_memo(&code, &memo, store::jst_now()))
+}
+
+/// 空白で区切った言葉が、すべて入っているメモ
+#[tauri::command(async)]
+pub fn memos(state: State<'_, AppState>, words: String) -> Answer<MemoPage> {
+    state.with_store(|s| s.memos(&words))
 }
 
 #[tauri::command(async)]

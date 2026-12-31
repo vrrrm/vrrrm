@@ -226,6 +226,11 @@ p {
   margin-top: 1.25rem;
 }
 
+table + h3,
+.cards + h3 {
+  margin-top: 1.25rem;
+}
+
 .row {
   margin: 0.6rem 0;
 }
@@ -233,6 +238,21 @@ p {
 .chips {
   gap: 0.3rem;
   margin: 0.6rem 0;
+}
+
+.kinds {
+  margin: 1rem 1.25rem 0;
+}
+
+/* メモのあるレースの印 */
+.memo-mark {
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-left: 0.3rem;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.35em;
 }
 
 /* 入力 */
@@ -300,6 +320,10 @@ input.yen {
 textarea {
   max-width: 40rem;
   resize: vertical;
+}
+
+input[type="search"].words {
+  width: 20rem;
 }
 
 label.check {
@@ -419,6 +443,13 @@ thead th {
 .grouped .first,
 .grouped th[colspan] {
   border-left: 1px solid var(--line);
+}
+
+/* 人が書いた文は、書いたとおりに改行する */
+td.memo {
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .versus .better {

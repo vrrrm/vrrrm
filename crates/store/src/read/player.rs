@@ -128,6 +128,7 @@ pub struct PlayerDetail {
     pub by_track: Vec<TrackStats>,
     pub history: History,
     pub profile: Option<Profile>,
+    pub memo: Option<String>,
 }
 
 /// 選手の一覧に載っていないお気に入りも、コードだけは出す
@@ -185,6 +186,7 @@ impl Store {
             by_track: self.track_stats(code)?,
             history: self.history(code)?,
             profile: self.profile(code)?,
+            memo: self.player_memo(code)?,
         }))
     }
 

@@ -78,6 +78,7 @@ impl Store {
         // 画面と収集が別の接続で書く。読んでから書くと busy_timeout が効かずに失敗するので、最初に書き込み権を取る
         conn.set_transaction_behavior(TransactionBehavior::Immediate);
         migrate::run(&mut conn)?;
+        read::add_functions(&conn)?;
         Ok(Self { conn })
     }
 

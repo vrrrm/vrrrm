@@ -507,3 +507,38 @@ fn riders_are_compared_by_the_races_before_this_one() {
     s.ingest(&Resource::Program(race), &body, later()).unwrap();
     assert_eq!(versus(&s, &one, 1, 2), Some((1, 0, 1)));
 }
+
+#[test]
+fn memos_are_found_by_every_word() {
+    let s = store();
+    let not_here = key(6, 1, 9);
+    s.set_memo(&key(3, 26, 1), "２着まで Close\nまくり", later()).unwrap();
+    s.set_memo(&key(3, 26, 2), "まくり届かず", later()).unwrap();
+    s.set_memo(&not_here, "別の PC で書いた", later()).unwrap();
+    s.set_player_memo("0001", "マクリが得意", later()).unwrap();
+    s.set_player_memo("9999", "100%_", later()).unwrap();
+    let found = |words: &str| {
+        let page = s.memos(words).unwrap();
+        let races: Vec<_> = page.races.iter().map(|m| (m.place, m.race_no)).collect();
+        let players: Vec<_> = page.players.iter().map(|m| m.code.clone()).collect();
+        (races, players)
+    };
+    let all = (vec![(3, 2), (3, 1), (6, 9)], vec!["0001".to_owned(), "9999".to_owned()]);
+    assert_eq!(found(" \u{3000}"), all, "言葉がなければ全部。新しいレースから");
+    assert_eq!(found("まくり"), (vec![(3, 2), (3, 1)], vec!["0001".to_owned()]), "かなとカナ");
+    assert_eq!(found("close\u{3000}2着"), (vec![(3, 1)], vec![]), "幅と大文字小文字、言葉の順");
+    assert_eq!(found("まくり 届かない"), (vec![], vec![]));
+    assert_eq!(found("%"), (vec![], vec!["9999".to_owned()]), "記号も文字どおりに探す");
+
+    let page = s.memos("").unwrap();
+    let collected: Vec<_> = page.races.iter().map(|m| (m.race_name.is_some(), m.collected)).collect();
+    assert_eq!(collected, [(false, true), (true, true), (false, false)]);
+    assert_eq!((page.players[0].name.is_empty(), page.players[1].name.as_str()), (false, "9999"));
+
+    let marks: Vec<_> = s.day(3, day(26)).unwrap().unwrap().races.iter().map(|r| r.has_memo).collect();
+    assert_eq!(marks, [true, true]);
+    s.set_memo(&key(3, 26, 2), " ", later()).unwrap();
+    s.set_player_memo("0001", "", later()).unwrap();
+    assert_eq!(found("まくり"), (vec![(3, 1)], vec![]), "消したメモは出ない");
+    assert_eq!(s.player("0001").unwrap().unwrap().memo, None);
+}

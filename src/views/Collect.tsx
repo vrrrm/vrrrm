@@ -191,7 +191,7 @@ function Backup() {
       <h3>メモとお気に入り</h3>
       <p className="muted">
         公式サイトから集め直せないので、ときどき書き出しておくと安心です。書き出したファイルは、別の PC の vrrrm
-        にも取り込めます。同じレースのメモが両方にあれば、新しいほうを残します。
+        にも取り込めます。同じレースや選手のメモが両方にあれば、新しいほうを残します。
       </p>
       <div className="row">
         <button type="button" disabled={busy} onClick={act(write)}>

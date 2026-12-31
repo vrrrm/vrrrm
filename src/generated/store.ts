@@ -76,7 +76,7 @@ export type HistoryRow = { place: number, date: string, raceNo: number, finishOr
 collected: boolean, };
 
 /**
- * 取り込んだ数
+ * 取り込んだ数。メモは、レースと選手の合計
  */
 export type Imported = { memosAdded: number, 
 /**
@@ -98,6 +98,16 @@ export type LapLine = { carNo: number,
 ranks: Array<number | null>, };
 
 export type LiveMeeting = { day: DayRow, raceNo: number | null, raceName: string | null, distanceM: number | null, raceStartTime: string | null, liveStartTime: string | null, liveEndTime: string | null, };
+
+export type MemoPage = { 
+/**
+ * 新しいレースから
+ */
+races: Array<RaceMemoRow>, 
+/**
+ * 最近書いたものから
+ */
+players: Array<PlayerMemoRow>, };
 
 export type OddsHistory = { points: Array<OddsPoint>, cars: Array<OddsLine>, };
 
@@ -137,7 +147,9 @@ export type PlayerDetail = { player: PlayerRow, stats: PlayerStats, byPlace: Arr
 /**
  * 車番は出走表に付いてくる過去成績にはないので、収集した結果だけで数える
  */
-byCar: Array<StatGroup>, byTrack: Array<TrackStats>, history: History, profile: Profile | null, };
+byCar: Array<StatGroup>, byTrack: Array<TrackStats>, history: History, profile: Profile | null, memo: string | null, };
+
+export type PlayerMemoRow = { code: string, name: string, memo: string, updatedAt: string, };
 
 export type PlayerPage = { players: Array<PlayerRow>, 
 /**
@@ -175,7 +187,13 @@ versus: Array<Versus>, results: Array<ResultView>,
  */
 laps: Array<LapLine>, payouts: Array<PayoutRow>, odds: OddsView | null, oddsHistory: OddsHistory, memo: string | null, };
 
-export type RaceTab = { raceNo: number, raceName: string | null, startTime: string | null, hasResult: boolean, };
+export type RaceMemoRow = { place: number, date: string, raceNo: number, raceName: string | null, memo: string, updatedAt: string, 
+/**
+ * 画面で開けるか。別の PC から取り込んだメモは、レースがまだ手元にないことがある
+ */
+collected: boolean, };
+
+export type RaceTab = { raceNo: number, raceName: string | null, startTime: string | null, hasResult: boolean, hasMemo: boolean, };
 
 export type ResultView = { 
 /**

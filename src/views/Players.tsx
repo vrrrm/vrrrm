@@ -3,11 +3,12 @@ import { api, type HistoryRow, type PlayerDetail, type PlayerRow, type StatGroup
 import { Car, ErrorText, FetchButton } from "../components";
 import { dayLabel, finishLabel, personName, placeName, rate, seconds, timeLabel, trackLabel } from "../format";
 import { LinksContext, useQuery, useShared } from "../hooks";
+import Memo from "../Memo";
 import OrderChart from "../OrderChart";
 import ProfileView from "./ProfileView";
 
 export default function Players({ selected }: { selected: string | null }) {
-  const { revision } = useShared();
+  const { revision, imports } = useShared();
   const [code, setCode] = useState(selected);
   const [query, setQuery] = useState("");
   const [favorites, setFavorites] = useState(false);
@@ -68,7 +69,7 @@ export default function Players({ selected }: { selected: string | null }) {
         ))}
       </aside>
       <div className="content">
-        {code ? <PlayerPane key={code} code={code} /> : <p className="muted">左の一覧から選手を選んでください。</p>}
+        {code ? <PlayerPane key={`${code}/${imports}`} code={code} /> : <p className="muted">左の一覧から選手を選んでください。</p>}
       </div>
     </section>
   );
@@ -111,6 +112,7 @@ function PlayerPane({ code }: { code: string }) {
         </h2>
         <Star player={p} />
       </div>
+      <Memo memo={data.memo ?? ""} onSave={(text) => api.setPlayerMemo(code, text)} />
       <Stats detail={data} />
       <OrderChart rows={history.rows} />
       <h4>戦績</h4>

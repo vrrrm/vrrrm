@@ -3,12 +3,13 @@
 use crate::{Store, StoreError, clock::stamp};
 use jiff::civil::DateTime;
 use parse::RaceKey;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, ToSql};
 use serde::{Deserialize, Serialize};
 
 const APP: &str = "vrrrm";
 /// ファイルの形の版。項目を足したら上げる。古いアプリが、知らない項目を黙って捨てないようにするため
-const FORMAT: i64 = 1;
+/// 1: お気に入りとレースのメモ、2: 選手のメモを足した
+const FORMAT: i64 = 2;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +19,9 @@ struct Backup {
     exported_at: String,
     favorites: Vec<Favorite>,
     race_memos: Vec<RaceMemo>,
+    /// 版1のファイルにはない
+    #[serde(default)]
+    player_memos: Vec<PlayerMemo>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -37,14 +41,22 @@ struct RaceMemo {
     updated_at: String,
 }
 
-/// 書き出した数
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PlayerMemo {
+    player: String,
+    memo: String,
+    updated_at: String,
+}
+
+/// 書き出した数。メモは、レースと選手の合計
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Exported {
     pub memos: usize,
     pub favorites: usize,
 }
 
-/// 取り込んだ数
+/// 取り込んだ数。メモは、レースと選手の合計
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
 #[serde(rename_all = "camelCase")]
@@ -67,7 +79,7 @@ fn read(text: &str) -> Result<Backup, StoreError> {
         return Err(bad("vrrrm で書き出したものではありません".to_owned()));
     }
     match value["format"].as_i64() {
-        Some(FORMAT) => serde_json::from_value(value).map_err(|e| bad(e.to_string())),
+        Some(1..=FORMAT) => serde_json::from_value(value).map_err(|e| bad(e.to_string())),
         Some(found) if found > FORMAT => Err(StoreError::NewBackup),
         _ => Err(bad("形式の版が正しくありません".to_owned())),
     }
@@ -97,9 +109,21 @@ impl Store {
                 })
             })
             .collect::<Result<Vec<_>, StoreError>>()?;
-        let count = Exported { memos: race_memos.len(), favorites: favorites.len() };
-        let backup =
-            Backup { app: APP.to_owned(), format: FORMAT, exported_at: stamp(now), favorites, race_memos };
+        let mut stmt = self
+            .conn
+            .prepare("SELECT player_code, memo, updated_at FROM user_player_memos ORDER BY player_code")?;
+        let player_memos = stmt
+            .query_map([], |r| Ok(PlayerMemo { player: r.get(0)?, memo: r.get(1)?, updated_at: r.get(2)? }))?
+            .collect::<Result<Vec<_>, _>>()?;
+        let count = Exported { memos: race_memos.len() + player_memos.len(), favorites: favorites.len() };
+        let backup = Backup {
+            app: APP.to_owned(),
+            format: FORMAT,
+            exported_at: stamp(now),
+            favorites,
+            race_memos,
+            player_memos,
+        };
         Ok((serde_json::to_string_pretty(&backup)?, count))
     }
 
@@ -109,12 +133,9 @@ impl Store {
         let mut done = Imported::default();
         let tx = self.conn.transaction()?;
         for f in &backup.favorites {
-            if f.player.is_empty() || !f.player.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                return Err(StoreError::BadBackup(format!("選手コードが正しくありません: {}", f.player)));
-            }
             let added = tx.execute(
                 "INSERT INTO user_favorites (player_code, created_at) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-                (&f.player, read_stamp(&f.created_at)?),
+                (read_code(&f.player)?, read_stamp(&f.created_at)?),
             )?;
             done.favorites_added += added;
             done.favorites_kept += 1 - added;
@@ -123,7 +144,11 @@ impl Store {
             let name = || format!("レースが正しくありません: {} {} {}R", m.place, m.date, m.race_no);
             let race = m.date.parse().ok().and_then(|date| RaceKey::new(m.place, date, m.race_no).ok());
             let race = race.ok_or_else(|| StoreError::BadBackup(name()))?;
-            merge_memo(&tx, &race, m, &mut done)?;
+            merge_memo(&tx, ("user_race_memos", "race_id"), race.id(), (&m.memo, &m.updated_at), &mut done)?;
+        }
+        for m in &backup.player_memos {
+            let code = read_code(&m.player)?;
+            merge_memo(&tx, ("user_player_memos", "player_code"), code, (&m.memo, &m.updated_at), &mut done)?;
         }
         tx.commit()?;
         Ok(done)
@@ -133,13 +158,14 @@ impl Store {
 /// 両方にあれば、新しいほうを残す
 fn merge_memo(
     conn: &Connection,
-    race: &RaceKey,
-    m: &RaceMemo,
+    (table, key): (&str, &str),
+    id: impl ToSql,
+    (memo, updated_at): (&str, &str),
     done: &mut Imported,
 ) -> Result<(), StoreError> {
-    let updated_at = read_stamp(&m.updated_at)?;
+    let updated_at = read_stamp(updated_at)?;
     let mine: Option<String> = conn
-        .query_row("SELECT updated_at FROM user_race_memos WHERE race_id = ?1", [race.id()], |r| r.get(0))
+        .query_row(&format!("SELECT updated_at FROM {table} WHERE {key} = ?1"), [&id], |r| r.get(0))
         .optional()?;
     let count = match mine {
         None => &mut done.memos_added,
@@ -151,10 +177,17 @@ fn merge_memo(
     };
     *count += 1;
     conn.execute(
-        "INSERT OR REPLACE INTO user_race_memos (race_id, memo, updated_at) VALUES (?1, ?2, ?3)",
-        (race.id(), &m.memo, &updated_at),
+        &format!("INSERT OR REPLACE INTO {table} ({key}, memo, updated_at) VALUES (?1, ?2, ?3)"),
+        (id, memo, &updated_at),
     )?;
     Ok(())
+}
+
+fn read_code(code: &str) -> Result<&str, StoreError> {
+    if code.is_empty() || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(StoreError::BadBackup(format!("選手コードが正しくありません: {code}")));
+    }
+    Ok(code)
 }
 
 /// 新しさを文字で比べられるように、形をそろえる

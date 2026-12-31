@@ -166,10 +166,11 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
             key={r.raceNo}
             type="button"
             aria-current={r.raceNo === raceNo || undefined}
-            title={[r.startTime, r.raceName].filter(Boolean).join(" ")}
+            title={[r.startTime, r.raceName, r.hasMemo && "(メモあり)"].filter(Boolean).join(" ")}
             onClick={() => onSelect({ ...race, raceNo: r.raceNo })}
           >
             {r.raceNo}R
+            {r.hasMemo && <span className="memo-mark" role="img" aria-label="メモあり" />}
           </button>
         ))}
       </div>

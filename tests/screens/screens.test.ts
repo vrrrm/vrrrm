@@ -105,12 +105,33 @@ test("オッズの欠けた日を、一覧から見つけられる", async () =>
 
 test("メモは、書いたレースに残る", async () => {
   await openRace(1);
-  await app.fill("#memo", "画面のテスト");
+  await app.fill("textarea", "画面のテスト\n２着まで Close");
   await app.until("p", "保存しました");
+  await app.until(".chips button:has(.memo-mark)", "1R");
   await openRace(12);
-  assert.match(await app.js(`document.querySelector("#memo").value`), /追い上げ/);
+  assert.match(await app.value("textarea"), /追い上げ/);
   await openRace(1);
-  assert.equal(await app.js(`document.querySelector("#memo").value`), "画面のテスト");
+  assert.equal(await app.value("textarea"), "画面のテスト\n２着まで Close");
+});
+
+test("メモの言葉で探して、そのレースと選手を開ける", async () => {
+  await app.click("button.tab", "検索");
+  await app.click(".kinds button", "メモ");
+  await app.until("h3", "レースのメモ 3 件");
+  await app.until("h3", "選手のメモ 1 件");
+  // 全角と半角、大文字と小文字は区別しない。言葉はすべて入っていること
+  await app.fill("input[aria-label='メモを探す']", "close 2着");
+  await app.until("h3", "レースのメモ 1 件");
+  await app.click("table.race-memos button.link");
+  await app.until("h3", "1R ");
+  assert.equal(await app.value("textarea"), "画面のテスト\n２着まで Close");
+
+  await app.click("button.tab", "検索");
+  await app.fill("input[aria-label='メモを探す']", "ナイター");
+  await app.until("p", "この言葉の入ったメモはありません。");
+  await app.fill("input[aria-label='メモを探す']", "はんで 斑");
+  await app.click("table.player-memos button.link");
+  assert.match(await app.value(".content textarea"), /^ハンデが重くても/);
 });
 
 test("結果から選手を開き、お気に入りで絞れる", async () => {
@@ -127,6 +148,7 @@ test("結果から選手を開き、お気に入りで絞れる", async () => {
 
 test("検索で見つけたレースを開ける", async () => {
   await app.click("button.tab", "検索");
+  await app.click(".kinds button", "レース");
   await app.fill("input[aria-label='開始日']", day);
   await app.fill("select[aria-label='着順の下']", "1");
   await app.click("button.primary", "検索");

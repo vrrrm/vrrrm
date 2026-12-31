@@ -594,6 +594,11 @@ impl Demo {
         self.store.ingest(&Resource::Profile(winner.clone()), &profile(rider), now)?;
         self.store.set_memo(&race(12)?, "4周目からの追い上げ。雨の日の走りも見ておきたい。", now)?;
         self.store.set_memo(&race(5)?, "落車のあと、内が空いた。", now)?;
+        self.store.set_player_memo(
+            winner,
+            "ハンデが重くても、後半に伸びてくる。\n斑の日はまだ見ていない。",
+            now,
+        )?;
         Ok(())
     }
 }

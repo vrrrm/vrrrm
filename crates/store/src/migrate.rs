@@ -2,8 +2,11 @@ use crate::StoreError;
 use rusqlite::Connection;
 
 /// 並び順が版の番号になる。公開した後は既存の項目を書き換えず、後ろに足す
-const MIGRATIONS: &[&str] =
-    &[include_str!("../migrations/0001_init.sql"), include_str!("../migrations/0002_collector.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_init.sql"),
+    include_str!("../migrations/0002_collector.sql"),
+    include_str!("../migrations/0003_player_memos.sql"),
+];
 
 pub(crate) fn run(conn: &mut Connection) -> Result<(), StoreError> {
     apply(conn, MIGRATIONS)

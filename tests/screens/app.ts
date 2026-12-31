@@ -170,6 +170,7 @@ export async function openApp({ dir, db }: { dir: string; db: string }) {
     js,
     until,
     count: (selector: string, text = ""): Promise<number> => js(`${all(selector, text)}.length`),
+    value: (selector: string): Promise<string> => js(`${all(selector)}[0].value`),
     text: (selector: string): Promise<string> => js(`${all(selector)}.map((e) => e.innerText).join("\\n")`),
     /** 表の中身。行ごと、列ごとの文字 */
     cells: (table: string): Promise<string[][]> =>

@@ -53,6 +53,8 @@ fn main() {
             view::day,
             view::race,
             view::set_memo,
+            view::set_player_memo,
+            view::memos,
             view::players,
             view::player,
             view::set_favorite,

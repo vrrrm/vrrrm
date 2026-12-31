@@ -5,6 +5,7 @@ import type {
   DayPage,
   DayRow,
   Imported,
+  MemoPage,
   PlayerDetail,
   PlayerPage,
   RaceDetail,
@@ -37,6 +38,8 @@ export const api = {
   search: (query: SearchQuery) => invoke<SearchPage>("search", { query }),
   setMemo: (place: number, date: string, raceNo: number, memo: string) =>
     invoke<void>("set_memo", { place, date, raceNo, memo }),
+  setPlayerMemo: (code: string, memo: string) => invoke<void>("set_player_memo", { code, memo }),
+  memos: (words: string) => invoke<MemoPage>("memos", { words }),
   setFavorite: (code: string, on: boolean) => invoke<void>("set_favorite", { code, on }),
 
   // メモとお気に入りの控え。場所を選ばずに閉じたら null
