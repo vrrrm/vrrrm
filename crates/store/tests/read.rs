@@ -446,3 +446,31 @@ fn days_with_missing_odds_are_listed_from_the_oldest() {
     assert_eq!(list(None, date(2027, 1, 24).at(9, 0, 0, 0)), all);
     assert_eq!(list(None, date(2027, 1, 25).at(9, 0, 0, 0)), all[1..]);
 }
+
+#[test]
+fn entries_carry_the_form_of_that_day() {
+    let mut s = store();
+    let race = key(3, 26, 1);
+    let first = |s: &Store| s.race(&race).unwrap().unwrap().entries.remove(0);
+    let form = first(&s).form.unwrap();
+    assert_eq!(
+        (form.last10, form.gap_ms, form.other_races.as_slice()),
+        (Some([1, 1, 0, 8]), Some(98), &[8][..])
+    );
+    assert_eq!(form.wet.map(|w| (w.rate2, w.hits, w.runs)), Some((0.0, 0, 3)));
+
+    // 後から空の応答が来ても、出走表と一緒に残る
+    let blank = json!({"playerList": []});
+    s.ingest(&Resource::Program(race), &blank, later()).unwrap();
+    assert!(first(&s).form.is_some());
+    // 取り直して近況が変わったら、新しいほうを出す
+    let mut newer = fixtures::program(&race);
+    newer["playerList"][0]["raceDev"] = json!("101");
+    s.ingest(&Resource::Program(race), &newer, later()).unwrap();
+    assert_eq!(first(&s).form.unwrap().gap_ms, Some(101));
+    // 近況のない応答でも、出走表は出る
+    newer.as_object_mut().unwrap().retain(|k, _| k == "playerList");
+    s.ingest(&Resource::Program(race), &newer, later()).unwrap();
+    let entry = first(&s);
+    assert_eq!((entry.car_no, entry.form.unwrap().st_ms), (1, None));
+}

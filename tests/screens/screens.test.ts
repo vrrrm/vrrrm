@@ -50,6 +50,29 @@ test("結果と出走表は、保存した応答と同じ", async () => {
   );
 });
 
+test("近況は、出走表の応答と同じ", async () => {
+  const body = readRaw(demo.db, `program/3/${day}/12`);
+  const expected = body.playerList.map((p: any) => {
+    const [recent, half, career] = [body.latest90List, body.latest180List, body.winList].map((list) => list[p.playerCode]);
+    const { 1: first, 2: second, 3: third, ohter } = recent.latest10OrderCount;
+    const track = ({ rate2, ratio }: any) => `${rate2}% ${ratio}`;
+    return {
+      form: [
+        [first, second, third, ohter].join("-"), `${p.rate2}%`, `${p.rate3}%`,
+        recent.stAve, recent.goodTrackTraialAve, recent.goodTrackRaceAve, `0.${p.raceDev}`,
+        `${recent.goodTrackRaceBest} ${recent.goodTrackRaceBestPlace}`,
+        track(half.goodTrackOdds), track(half.wetTrackOdds),
+      ],
+      career: [
+        career.thisYearWinCount, career.thisYearAdvanceFinalCount, career.totalWinCount,
+        career.countOf1th, career.countOf2th, career.countOf3th,
+      ].map((n) => n.toLocaleString()).concat([career.rate1, career.rate2, career.rate3].map((r) => `${r}%`)),
+    };
+  });
+  assert.deepEqual((await app.cells("table.form")).map((r) => r.slice(2)), expected.map((e: any) => e.form));
+  assert.deepEqual((await app.cells("table.career")).map((r) => r.slice(2)), expected.map((e: any) => e.career));
+});
+
 test("グラフの元の値は、保存した応答と同じ", async () => {
   await app.until("figure.chart", "周回ごとの順位");
   await app.until("figure.chart", "11 時点分です。");
@@ -65,7 +88,7 @@ test("事故と欠車が分かる", async () => {
   assert.deepEqual(notes.slice(5), [["6", ""], ["-", "他落"], ["-", "落車"]]);
   await openRace(7);
   await app.until("table.entries", "(欠車)");
-  assert.equal(await app.count("tr.absent"), 1);
+  assert.equal(await app.count("table.entries tr.absent"), 1);
 });
 
 test("オッズの欠けた日を、一覧から見つけられる", async () => {

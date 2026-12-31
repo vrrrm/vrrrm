@@ -27,7 +27,41 @@ results: number, firstStart: string | null,
  */
 odds: number, };
 
-export type EntryRow = { carNo: number, playerCode: string, playerName: string, age: number | null, rank: string | null, handicapM: number | null, bikeClass: number | null, bikeName: string | null, graduation: string | null, homePlace: number | null, trialMs: number | null, absent: boolean, };
+/**
+ * 出走表に付いてくる近況。レース当日の値で、率は公式の値そのまま
+ */
+export type EntryForm = { 
+/**
+ * 同じ日に乗る、ほかのレース
+ */
+otherRaces: Array<number>, 
+/**
+ * 近10走の1着、2着、3着、着外の数
+ */
+last10: [number, number, number, number] | null, last10Rate2: number | null, last10Rate3: number | null, 
+/**
+ * ここから `gap_ms` までは近90日。ST のほかは良走路だけ
+ */
+stMs: number | null, trialMs: number | null, raceMs: number | null, bestMs: number | null, bestPlace: string | null, 
+/**
+ * 試走偏差。平均競走と平均試走の差
+ */
+gapMs: number | null, 
+/**
+ * 近180日の、良走路と湿走路
+ */
+good: FormShare | null, wet: FormShare | null, yearWins: number | null, yearFinals: number | null, 
+/**
+ * ここからは通算。`places` は1着、2着、3着の数
+ */
+wins: number | null, places: [number, number, number] | null, rate1: number | null, rate2: number | null, rate3: number | null, };
+
+export type EntryRow = { carNo: number, playerCode: string, playerName: string, age: number | null, rank: string | null, handicapM: number | null, bikeClass: number | null, bikeName: string | null, graduation: string | null, homePlace: number | null, trialMs: number | null, absent: boolean, form: EntryForm | null, };
+
+/**
+ * 2連対率と、その元になった数
+ */
+export type FormShare = { rate2: number, hits: number, runs: number, };
 
 export type History = { 
 /**

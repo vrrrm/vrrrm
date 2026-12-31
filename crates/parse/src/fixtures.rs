@@ -57,20 +57,44 @@ pub fn program(key: &RaceKey) -> Value {
     };
     let mut recent = Map::new();
     let mut wet = Map::new();
+    let (mut days90, mut days180, mut career) = (Map::new(), Map::new(), Map::new());
     for car in 1..=8 {
         let run = past("2026-12-25", "4", "3.755", Value::Null);
         recent.insert(code(car), json!([run, past("2026-10-01", "9", "0.000", json!("他落"))]));
         wet.insert(code(car), json!({"aveOrder": 6.4, "raceList": [run]}));
+        days90.insert(code(car), json!({
+            "stAve": "0.12", "goodTrackTraialAve": "3.32", "goodTrackRaceAve": "3.418", "goodTrackRaceBest": "3.389",
+            "goodTrackRaceBestPlace": "山　陽", "runCount": 40, "winCount": 0, "advanceFinalCount": 1,
+            "latest10OrderCount": {"1": car, "2": 1, "3": 0, "ohter": 9 - car}
+        }));
+        days180.insert(
+            code(car),
+            json!({
+                "goodTrackOdds": {"rate2": "31.8", "ratio": "14/44", "runCount": 44},
+                "wetTrackOdds": {"rate2": "0.0", "ratio": "0/3", "runCount": 3}
+            }),
+        );
+        career.insert(
+            code(car),
+            json!({
+                "totalWinCount": 27, "thisYearWinCount": 1, "thisYearAdvanceFinalCount": 4, "countOf1th": 685,
+                "countOf2th": 632, "countOf3th": 618, "rate1": "17.8", "rate2": "34.3", "rate3": "50.4"
+            }),
+        );
     }
     let players: Vec<Value> = (1..=8)
         .map(|car| {
             extend(player(car), json!({
                 "age": 20 + car, "bikeClass": 2, "bikeName": "カクウ", "rank": format!("B-{car}"), "handicap": 10 * (car / 3),
-                "trialRunTime": format!("3.4{car}"), "trialRetryCode": null, "absent": null, "sunnyExpectCode": "◎"
+                "trialRunTime": format!("3.4{car}"), "trialRetryCode": null, "absent": null, "sunnyExpectCode": "◎",
+                "raceDev": "098", "rate2": "30.0", "rate3": "33.3", "anotherRaceNo": 8, "anotherRaceNo2": null
             }))
         })
         .collect();
-    json!({"playerList": players, "latest3List": recent, "latest5WetTrackList": wet})
+    json!({
+        "playerList": players, "latest3List": recent, "latest5WetTrackList": wet, "latest90List": days90,
+        "latest180List": days180, "winList": career
+    })
 }
 
 pub fn result(_key: &RaceKey) -> Value {

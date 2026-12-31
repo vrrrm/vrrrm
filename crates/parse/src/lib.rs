@@ -1,5 +1,6 @@
 //! autorace.jp の応答を型に変える。通信も DB も使わない。
 
+mod form;
 mod info;
 mod odds;
 mod players;
@@ -13,6 +14,7 @@ mod schedule;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 
+pub use form::{Form, Share, recent_form};
 pub use info::{Conditions, RaceInfo};
 pub use odds::{BetType, ComboOdds, Odds, WinOdds};
 pub use players::Player;

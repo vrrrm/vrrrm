@@ -19,7 +19,7 @@ pub struct Weather {
     pub situation: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
 #[serde(rename_all = "camelCase")]
 pub struct EntryRow {
@@ -35,6 +35,76 @@ pub struct EntryRow {
     pub home_place: Option<i64>,
     pub trial_ms: Option<i64>,
     pub absent: bool,
+    pub form: Option<EntryForm>,
+}
+
+/// 2連対率と、その元になった数
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct FormShare {
+    pub rate2: f64,
+    pub hits: i64,
+    pub runs: i64,
+}
+
+/// 出走表に付いてくる近況。レース当日の値で、率は公式の値そのまま
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct EntryForm {
+    /// 同じ日に乗る、ほかのレース
+    pub other_races: Vec<i64>,
+    /// 近10走の1着、2着、3着、着外の数
+    pub last10: Option<[i64; 4]>,
+    pub last10_rate2: Option<f64>,
+    pub last10_rate3: Option<f64>,
+    /// ここから `gap_ms` までは近90日。ST のほかは良走路だけ
+    pub st_ms: Option<i64>,
+    pub trial_ms: Option<i64>,
+    pub race_ms: Option<i64>,
+    pub best_ms: Option<i64>,
+    pub best_place: Option<String>,
+    /// 試走偏差。平均競走と平均試走の差
+    pub gap_ms: Option<i64>,
+    /// 近180日の、良走路と湿走路
+    pub good: Option<FormShare>,
+    pub wet: Option<FormShare>,
+    pub year_wins: Option<i64>,
+    pub year_finals: Option<i64>,
+    /// ここからは通算。`places` は1着、2着、3着の数
+    pub wins: Option<i64>,
+    pub places: Option<[i64; 3]>,
+    pub rate1: Option<f64>,
+    pub rate2: Option<f64>,
+    pub rate3: Option<f64>,
+}
+
+impl From<parse::Form> for EntryForm {
+    fn from(f: parse::Form) -> Self {
+        let share = |s: parse::Share| FormShare { rate2: s.rate2, hits: s.hits, runs: s.runs };
+        Self {
+            other_races: f.other_races,
+            last10: f.last10,
+            last10_rate2: f.last10_rate2,
+            last10_rate3: f.last10_rate3,
+            st_ms: f.st_ms,
+            trial_ms: f.trial_ms,
+            race_ms: f.race_ms,
+            best_ms: f.best_ms,
+            best_place: f.best_place,
+            gap_ms: f.gap_ms,
+            good: f.good.map(share),
+            wet: f.wet.map(share),
+            year_wins: f.year_wins,
+            year_finals: f.year_finals,
+            wins: f.wins,
+            places: f.places,
+            rate1: f.rate1,
+            rate2: f.rate2,
+            rate3: f.rate3,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -231,9 +301,31 @@ impl Store {
                 home_place: r.get(9)?,
                 trial_ms: r.get(10)?,
                 absent: r.get(11)?,
+                form: None,
             })
         })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let mut entries: Vec<EntryRow> = rows.collect::<Result<_, _>>()?;
+        for form in self.forms(race)? {
+            if let Some(entry) = entries.iter_mut().find(|e| e.car_no == form.car_no) {
+                entry.form = Some(form.into());
+            }
+        }
+        Ok(entries)
+    }
+
+    /// 近況は表に残していないので、出走表の表と同じ原本から読む
+    fn forms(&self, race: &RaceKey) -> Result<Vec<parse::Form>, StoreError> {
+        let body: Option<Vec<u8>> = self
+            .conn
+            .prepare_cached(
+                "SELECT r.body_z FROM resource_state s JOIN raw_responses r USING (raw_id) WHERE s.resource = ?1",
+            )?
+            .query_row([Resource::Program(*race).to_string()], |r| r.get(0))
+            .optional()?;
+        Ok(match body {
+            Some(z) => parse::recent_form(&raw::unpack(&z)?),
+            None => Vec::new(),
+        })
     }
 
     /// 着順。着のない選手(事故・欠車)は最後

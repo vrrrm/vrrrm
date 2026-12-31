@@ -14,6 +14,7 @@ import {
 import { useQuery, useShared } from "../hooks";
 import LapChart from "../LapChart";
 import OddsChart from "../OddsChart";
+import EntryForms from "./EntryForms";
 
 interface Props {
   place: number;
@@ -68,6 +69,7 @@ export default function RacePane({ place, date, raceNo }: Props) {
       <OddsChart history={r.oddsHistory} />
       <h4>出走表</h4>
       {r.entries.length > 0 ? <Entries rows={r.entries} /> : <p className="muted">出走表はまだありません。</p>}
+      <EntryForms entries={r.entries} />
       <Memo place={place} date={date} raceNo={raceNo} memo={r.memo ?? ""} />
     </>
   );
@@ -155,6 +157,9 @@ function Entries({ rows }: { rows: RaceDetail["entries"] }) {
             <td>
               <PlayerLink code={e.playerCode} name={e.playerName} />
               {e.absent && " (欠車)"}
+              {!!e.form?.otherRaces.length && (
+                <small className="muted"> {e.form.otherRaces.map((n) => `${n}R`).join("・")}にも出走</small>
+              )}
             </td>
             <td className="num">{e.age}</td>
             <td>{e.rank}</td>

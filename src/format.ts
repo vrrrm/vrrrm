@@ -52,6 +52,12 @@ export const seconds = (ms: number | null, digits: 2 | 3) => (ms === null ? "" :
 export const rate = (count: number, total: number) =>
   total > 0 ? `${((count / total) * 100).toFixed(1)}%` : "-";
 
+/** 公式の応答にある率。数え直さず、そのまま出す */
+export const percent = (value: number | null) => (value === null ? "" : `${value.toFixed(1)}%`);
+
+/** 1着、2着、3着、着外の数を "1-2-2-5" にする */
+export const orderCounts = (counts: readonly number[]) => counts.join("-");
+
 /** "2026-12-26" を "12/26(土)" にする */
 export function dayLabel(date: string, withYear = false): string {
   const [y = 0, m = 1, d = 1] = date.split("-").map(Number);
