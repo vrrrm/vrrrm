@@ -1,9 +1,13 @@
 use super::cut;
 use crate::{Store, StoreError, policy};
-use jiff::civil::{Date, DateTime};
-use parse::Resource;
+use jiff::{
+    ToSpan,
+    civil::{Date, DateTime},
+};
+use parse::{ComingMeeting, Resource};
 use rusqlite::{OptionalExtension, Row, named_params};
 use serde::Serialize;
+use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
@@ -85,6 +89,60 @@ pub struct TodayView {
     /// 今日の開催を公式サイトで確かめた時刻。まだなら `None`
     pub checked_at: Option<String>,
     pub meetings: Vec<LiveMeeting>,
+    /// 今日と明日、お気に入りの選手が乗るレース。発走の順。お気に入りがなければ `None`
+    pub favorites: Option<Vec<FavoriteRun>>,
+    /// 明日の開催。確かめたのが今日でなければ空
+    pub tomorrow: Vec<ComingRow>,
+    /// 明後日より後に始まる、各場の次の開催
+    pub next: Vec<ComingRow>,
+}
+
+/// お気に入りの選手の1走。出走表を集めてある分だけ
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct FavoriteRun {
+    pub place: i64,
+    pub date: String,
+    pub race_no: i64,
+    pub race_name: Option<String>,
+    pub start_time: Option<String>,
+    pub car_no: i64,
+    pub player_code: String,
+    pub player_name: String,
+    pub handicap_m: Option<i64>,
+    pub absent: bool,
+    pub has_result: bool,
+    pub finish_order: Option<i64>,
+    pub accident_name: Option<String>,
+}
+
+/// これからの開催
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct ComingRow {
+    pub place: i64,
+    pub period_start: String,
+    pub period_end: Option<String>,
+    pub day_no: Option<i64>,
+    pub title: Option<String>,
+    pub grade_name: Option<String>,
+    pub live_start_time: Option<String>,
+    pub live_end_time: Option<String>,
+}
+
+fn coming_row(c: ComingMeeting) -> ComingRow {
+    ComingRow {
+        place: c.meeting.place_code,
+        period_start: c.meeting.period_start.to_string(),
+        period_end: c.meeting.period_end.map(|d| d.to_string()),
+        day_no: c.day_no,
+        title: c.meeting.title,
+        grade_name: c.meeting.grade_name,
+        live_start_time: c.live_start_time,
+        live_end_time: c.live_end_time,
+    }
 }
 
 /// 開催の一覧にある日と、レースだけ取れている日の両方
@@ -217,13 +275,13 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?;
-        // 前の日の応答に入っている時刻は使わない
-        let live = match checked_at {
-            Some(_) => {
-                self.latest_raw(&Resource::HoldToday)?.map(|b| parse::live_info(&b)).unwrap_or_default()
-            }
-            None => Vec::new(),
+        // 前の日の応答に入っている時刻や「明日」は使わない
+        let body = match checked_at {
+            Some(_) => self.latest_raw(&Resource::HoldToday)?.unwrap_or_default(),
+            None => Value::Null,
         };
+        let live = parse::live_info(&body);
+        let (coming, next) = parse::coming_meetings(&body);
         let meetings = self
             .conn
             .prepare_cached(&format!(
@@ -244,6 +302,47 @@ impl Store {
                 })
             })
             .collect::<rusqlite::Result<_>>()?;
-        Ok(TodayView { date, checked_at, meetings })
+        Ok(TodayView {
+            favorites: self.favorite_runs(today)?,
+            date,
+            checked_at,
+            meetings,
+            tomorrow: coming.into_iter().map(coming_row).collect(),
+            next: next.into_iter().map(coming_row).collect(),
+        })
+    }
+
+    fn favorite_runs(&self, today: Date) -> Result<Option<Vec<FavoriteRun>>, StoreError> {
+        if self.favorites()?.is_empty() {
+            return Ok(None);
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT r.place_code, r.race_date, r.race_no, r.race_name, r.start_time, e.car_no, e.player_code,
+                    COALESCE(p.name, e.player_code), e.handicap_m, e.absent, x.race_id IS NOT NULL,
+                    x.finish_order, x.accident_name
+               FROM races r JOIN entries e USING (race_id)
+               LEFT JOIN players p USING (player_code)
+               LEFT JOIN results x ON x.race_id = r.race_id AND x.car_no = e.car_no
+              WHERE r.race_date IN (?1, ?2) AND e.player_code IN (SELECT player_code FROM user_favorites)
+              ORDER BY r.race_date, r.start_time IS NULL, r.start_time, r.race_id, e.car_no",
+        )?;
+        let rows = stmt.query_map((today.to_string(), today.saturating_add(1.day()).to_string()), |r| {
+            Ok(FavoriteRun {
+                place: r.get(0)?,
+                date: r.get(1)?,
+                race_no: r.get(2)?,
+                race_name: r.get(3)?,
+                start_time: r.get(4)?,
+                car_no: r.get(5)?,
+                player_code: r.get(6)?,
+                player_name: r.get(7)?,
+                handicap_m: r.get(8)?,
+                absent: r.get(9)?,
+                has_result: r.get(10)?,
+                finish_order: r.get(11)?,
+                accident_name: r.get(12)?,
+            })
+        })?;
+        Ok(Some(rows.collect::<Result<_, _>>()?))
     }
 }

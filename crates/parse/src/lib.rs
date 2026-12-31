@@ -22,7 +22,7 @@ pub use predictions::strip_predictions;
 pub use program::{Entry, PastRun, Program};
 pub use race_result::{LapPosition, Payout, RaceResult, ResultRow};
 pub use resource::{RaceKey, Resource};
-pub use schedule::{LiveInfo, Meeting, MeetingDays, RaceDay, live_info};
+pub use schedule::{ComingMeeting, LiveInfo, Meeting, MeetingDays, RaceDay, coming_meetings, live_info};
 
 use serde_json::Value;
 

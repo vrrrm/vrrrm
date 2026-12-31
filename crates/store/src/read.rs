@@ -6,7 +6,7 @@ mod player;
 mod race;
 mod search;
 
-pub use days::{DayDetail, DayKey, DayPage, DayRow, LiveMeeting, RaceTab, TodayView};
+pub use days::{ComingRow, DayDetail, DayKey, DayPage, DayRow, FavoriteRun, LiveMeeting, RaceTab, TodayView};
 pub use memo::{MemoPage, PlayerMemoRow, RaceMemoRow};
 pub use player::{
     History, HistoryRow, PlayerDetail, PlayerPage, PlayerRow, PlayerStats, Profile, StatGroup, TrackStats,

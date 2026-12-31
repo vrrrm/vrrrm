@@ -78,7 +78,9 @@ fn a_day_knows_its_races_and_neighbours() {
 fn today_ignores_what_was_fetched_yesterday() {
     let mut s = store();
     let body = json!({"today": [{"placeCode": 3, "periodStartDate": "2026-12-28", "paragraphday": 2,
-        "nowRaceNo": 4, "raceName": "架空特別", "distance": 3100, "liveStartTime": "10:30", "liveEndTime": "16:30"}]});
+        "nowRaceNo": 4, "raceName": "架空特別", "distance": 3100, "liveStartTime": "10:30", "liveEndTime": "16:30"}],
+        "tomorrow": [{"placeCode": 2, "periodStartDate": "2026-12-30", "paragraphday": 1}],
+        "next": [{"placeCode": 2, "periodStartDate": "2026-12-30"}, {"placeCode": 4, "periodStartDate": "2027-01-02"}]});
     let list = Resource::HoldToday;
     s.ingest(&list, &body, day(29).at(9, 0, 0, 0)).unwrap();
 
@@ -91,9 +93,37 @@ fn today_ignores_what_was_fetched_yesterday() {
 
     let tomorrow = s.today(day(30)).unwrap();
     assert_eq!((tomorrow.checked_at, tomorrow.meetings.len()), (None, 0));
+    let coming = |list: &[store::ComingRow]| -> Vec<_> {
+        list.iter().map(|c| (c.place, c.period_start.clone(), c.day_no)).collect()
+    };
+    assert_eq!(coming(&today.tomorrow), [(2, "2026-12-30".to_owned(), Some(1))]);
+    assert_eq!(coming(&today.next), [(4, "2027-01-02".to_owned(), None)]);
+    assert_eq!((tomorrow.tomorrow, tomorrow.next), (vec![], vec![]), "きのうの「明日」は使わない");
     // 一覧を確かめていなくても、集めてある日は出す
     let saved = s.today(day(26)).unwrap();
     assert_eq!((saved.meetings.len(), saved.meetings[0].live_start_time.clone()), (1, None));
+}
+
+#[test]
+fn favorites_riding_today_or_tomorrow_are_listed() {
+    let s = store();
+    assert_eq!(s.today(day(26)).unwrap().favorites, None, "お気に入りがない");
+    let [first, last] = {
+        let entries = s.race(&key(3, 26, 1)).unwrap().unwrap().entries;
+        [entries[0].player_code.clone(), entries[7].player_code.clone()]
+    };
+    s.set_favorite(&last, true, later()).unwrap();
+    s.set_favorite(&first, true, later()).unwrap();
+    let runs = |d| s.today(day(d)).unwrap().favorites.unwrap();
+    let short: Vec<_> = runs(26).iter().map(|r| (r.race_no, r.car_no, r.has_result)).collect();
+    // 発走時刻が分からない 2R は後ろ
+    assert_eq!(short, [(1, 1, true), (1, 8, true), (2, 1, false), (2, 8, false)]);
+    let run = &runs(26)[0];
+    let result = s.race(&key(3, 26, 1)).unwrap().unwrap().results;
+    let order = result.iter().find(|r| r.player_code == first).unwrap().finish_order;
+    assert_eq!((run.finish_order, run.start_time.as_deref()), (order, Some("10:56")));
+    assert_eq!(runs(25).len(), 4, "明日の分");
+    assert_eq!((runs(24), runs(27)), (vec![], vec![]));
 }
 
 #[test]

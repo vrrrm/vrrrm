@@ -91,6 +91,39 @@ pub fn live_info(body: &Value) -> Vec<LiveInfo> {
         .collect()
 }
 
+/// これから始まる開催。表には残さない
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComingMeeting {
+    pub meeting: Meeting,
+    /// 明日が何日目か
+    pub day_no: Option<i64>,
+    pub live_start_time: Option<String>,
+    pub live_end_time: Option<String>,
+}
+
+/// 本日の開催の応答から、明日の開催と、各場の次の開催を読む。明日始まるものは、両方に入っているので、明日にだけ残す
+pub fn coming_meetings(body: &Value) -> (Vec<ComingMeeting>, Vec<ComingMeeting>) {
+    let read = |list: &str| -> Vec<ComingMeeting> {
+        let list = body.get(list).and_then(Value::as_array);
+        list.into_iter()
+            .flatten()
+            .filter_map(|v| {
+                Some(ComingMeeting {
+                    meeting: Meeting::from_value(v).ok()?,
+                    day_no: int(v, "paragraphday").filter(|n| *n > 0),
+                    live_start_time: text(v, "liveStartTime"),
+                    live_end_time: text(v, "liveEndTime"),
+                })
+            })
+            .collect()
+    };
+    let same = |a: &Meeting, b: &Meeting| (a.place_code, a.period_start) == (b.place_code, b.period_start);
+    let (tomorrow, mut next) = (read("tomorrow"), read("next"));
+    next.retain(|n| !tomorrow.iter().any(|t| same(&t.meeting, &n.meeting)));
+    next.sort_by_key(|n| (n.meeting.period_start, n.meeting.place_code));
+    (tomorrow, next)
+}
+
 pub(crate) fn parse_recent(body: &Value) -> Result<Vec<MeetingDays>, ParseError> {
     let list = body.as_array().ok_or(ParseError::Missing("開催の一覧"))?;
     list.iter()
@@ -141,5 +174,24 @@ mod tests {
         assert_eq!(got[0].meeting.grade_name, None);
         let days: Vec<_> = got[0].days.iter().map(|d| (d.day_no, d.final_race_no)).collect();
         assert_eq!(days, [(Some(1), Some(12)), (Some(3), None)]);
+    }
+
+    #[test]
+    fn a_meeting_that_starts_tomorrow_is_listed_once() {
+        let listed = |place: i64, start: &str| {
+            json!({"placeCode": place, "periodStartDate": start, "periodEndDate": null, "paragraphday": 1,
+                "title": "架空開催", "liveStartTime": "10:15", "liveEndTime": "16:40"})
+        };
+        let body = json!({
+            "tomorrow": [listed(4, "2027-01-01"), {"placeCode": 5}],
+            "next": [listed(6, "2027-01-03"), listed(4, "2027-01-01"), listed(2, "2027-01-02")]
+        });
+        let (tomorrow, next) = coming_meetings(&body);
+        let keys = |list: &[ComingMeeting]| -> Vec<_> {
+            list.iter().map(|c| (c.meeting.place_code, c.meeting.period_start.day())).collect()
+        };
+        assert_eq!((keys(&tomorrow), keys(&next)), (vec![(4, 1)], vec![(2, 2), (6, 3)]));
+        assert_eq!((tomorrow[0].day_no, tomorrow[0].live_end_time.as_deref()), (Some(1), Some("16:40")));
+        assert_eq!(coming_meetings(&json!({"today": []})), (vec![], vec![]));
     }
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { countRuns, expectedVersus, makeDemo, openApp, readRaw, removeDemo, type App } from "./app.ts";
+import { countRuns, expectedVersus, makeDemo, openApp, readAll, readRaw, removeDemo, type App } from "./app.ts";
 
 let demo: ReturnType<typeof makeDemo>;
 let app: App;
@@ -33,6 +33,24 @@ test("本日の開催から、発走前のレースを開ける", async () => {
   await app.click("article.card button", "レースを見る");
   await app.until("p", "結果はまだありません。");
   assert.equal((await app.cells("table.entries")).length, 8);
+});
+
+test("お気に入りの選手が乗るレースと、これからの開催が分かる", async () => {
+  await app.click("button.tab", "本日の開催");
+  const { today: [now], tomorrow, next } = readRaw(demo.db, "hold/today");
+  const favorites = (await app.js(`window.__TAURI_INTERNALS__.invoke("players", { query: "", favorites: true })`)).players;
+  const codes = favorites.map((p: any) => p.code);
+  const expected = readAll(demo.db, `program/${now.placeCode}/${now.periodStartDate}/%`).flatMap(([resource, body]) =>
+    body.playerList
+      .filter((p: any) => codes.includes(p.playerCode))
+      .map((p: any) => ["今日", `${resource.split("/").at(-1)}R`, `${p.carNo}`, name(p.playerName), `${p.handicap}m`]),
+  );
+  assert.ok(expected.length > 0, "お気に入りの選手が、今日は乗らない");
+  assert.deepEqual((await app.cells("table.favorites")).map((r) => [0, 3, 5, 6, 7].map((i) => r[i])), expected);
+  const coming = await app.cells("table.coming");
+  assert.deepEqual(coming.map((r) => r[0]), ["明日(2日目)", "次の開催"]);
+  assert.deepEqual([coming[0]?.[1], coming[1]?.[1]], ["川口", "浜松"]);
+  assert.equal(coming.length, tomorrow.length + next.length);
 });
 
 test("結果と出走表は、保存した応答と同じ", async () => {
