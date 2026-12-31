@@ -99,7 +99,7 @@ Windows の「設定」→「アプリ」→「インストールされている
 
 ## 開発
 
-自分でビルドする方法とコードの構成は [docs/development.md](docs/development.md)、設計の理由は [docs/design.md](docs/design.md)、これから作るものは [docs/roadmap.md](docs/roadmap.md) にあります。
+自分でビルドする方法とコードの構成は [docs/development.md](docs/development.md)、設計の理由は [docs/design.md](docs/design.md) にあります。
 
 ## ライセンス
 
