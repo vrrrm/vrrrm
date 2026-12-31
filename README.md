@@ -27,9 +27,6 @@
 
 ## インストール
 
-> [!NOTE]
-> 最初の版は準備中で、まだダウンロードできません。公開すると [Releases](https://github.com/vrrrm/vrrrm/releases) に並びます。
-
 1. [Releases](https://github.com/vrrrm/vrrrm/releases) から、名前が `setup.exe` で終わるファイルをダウンロードします。
 2. 開いて、画面の案内に沿って進めます。管理者の権限は要りません。
 
