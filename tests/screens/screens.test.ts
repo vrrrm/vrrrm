@@ -404,22 +404,22 @@ test("2人の比較は、保存した応答から数えた回数と同じ", asyn
   }`);
   await app.until(".content h2", `${pair[0]!.name} と ${pair[1]!.name}`);
 
-  const check = async (test: (run: Run) => boolean) => {
-    const met = shared(pair, test);
+  const check = async (test: (run: Run) => boolean, two = pair) => {
+    const met = shared(two, test);
     const finished = met.filter(([, a, b]) => a && b) as [string, number, number][];
     const [ahead, behind] = [finished.filter(([, a, b]) => a < b).length, finished.filter(([, a, b]) => a > b).length];
     await app.until(
       ".content p",
-      `${met.length} 走のうち、2人とも完走したのは ${finished.length} 走です。先着は ${pair[0]!.name} が ${ahead} 回、${pair[1]!.name} が ${behind} 回`,
+      met.length === 0 ? "この条件に合う、同じレースはありません。" : `${met.length} 走のうち、2人とも完走したのは ${finished.length} 走です。先着は ${two[0]!.name} が ${ahead} 回、${two[1]!.name} が ${behind} 回`,
     );
-    const counted = pair.map((p) => [...p.runs.values()].filter((r) => r.counted && test(r)));
+    const counted = two.map((p) => [...p.runs.values()].filter((r) => r.counted && test(r)));
     assert.deepEqual((await app.cells("table.compare"))[0], ["出走", ...counted.map((runs) => `${runs.length}`)]);
     assert.equal((await app.cells("table.met")).length, met.length);
     // 走路状態ごとに、2人を上下に並べる。片方だけが走った状態も出す
     const tracks = [...new Set(counted.flat().map((r) => r.track))].sort((a, b) => a - b);
     assert.deepEqual(
       (await app.cells("table.tracks")).map((r) => r.slice(-9, -7)),
-      tracks.flatMap((track) => pair.map((p, i) => [p.name, `${counted[i]!.filter((r) => r.track === track).length}`])),
+      tracks.flatMap((track) => two.map((p, i) => [p.name, `${counted[i]!.filter((r) => r.track === track).length}`])),
     );
     return met.length;
   };
@@ -430,9 +430,17 @@ test("2人の比較は、保存した応答から数えた回数と同じ", asyn
   await check(() => true);
 
   // 一覧で選ぶと相手が替わり、名前を押すと1人の画面に戻る
-  const other = players.find((p) => !pair.includes(p))!;
+  const has = (p: (typeof players)[number], handicap: number) =>
+    [...p.runs.values()].some((r) => r.counted && r.handicap === handicap);
+  const { other, handicap } = players
+    .filter((p) => !pair.includes(p))
+    .flatMap((other) => [0, 10, 20, 30].map((handicap) => ({ other, handicap })))
+    .find(({ other, handicap }) => has(other, handicap) !== has(pair[0]!, handicap))!;
   await app.click("aside button.item", other.name);
   await app.until(".content h2", `${pair[0]!.name} と ${other.name}`);
+  // 片方だけが付いたことのあるハンデに絞ると、もう片方は 0 走になる
+  await app.fill("[aria-label='戦績のハンデ']", `${handicap}`);
+  assert.equal(await check((r) => r.handicap === handicap, [pair[0]!, other]), 0);
   // ほかの画面へ行って戻っても、選び直した2人のまま
   await app.click("button.tab", "本日の開催");
   await app.click("button.tab", "選手");

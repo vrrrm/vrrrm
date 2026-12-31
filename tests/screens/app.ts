@@ -218,7 +218,9 @@ export async function openApp({ dir, db }: { dir: string; db: string }, now?: st
       ws.close();
       const asked = spawnSync("taskkill", ["/PID", String(child.pid)]);
       assert.equal(asked.status, 0, "閉じる合図を送れない");
-      await exited;
+      for (const end = Date.now() + 15_000; child.exitCode === null; await sleep(50)) {
+        if (Date.now() > end) throw new Error("合図を送っても、アプリが閉じない");
+      }
     },
     close: async () => {
       ws.close();
