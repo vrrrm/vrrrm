@@ -400,7 +400,7 @@ fn search_narrows_by_each_condition() {
 }
 
 #[test]
-fn search_narrows_by_what_the_official_site_cannot() {
+fn search_narrows_by_what_the_race_and_the_notes_say() {
     let mut s = store();
     let other = key(2, 25, 5);
     s.ingest(&Resource::Result(other), &fixtures::result(&other), later()).unwrap();
@@ -435,8 +435,26 @@ fn search_narrows_by_what_the_official_site_cannot() {
         (vec![(3, 1)], 1),
         "どちらも満たす"
     );
+    let first = &s.race(&key(3, 26, 1)).unwrap().unwrap();
+    let handicap = first.entries[3].handicap_m;
+    let same = first.entries.iter().filter(|e| e.handicap_m == handicap).count();
+    assert_eq!(found(SearchQuery { car_no: Some(4), ..q() }), (vec![(3, 1), (2, 5)], 2));
+    // 出走表のない 5R は、ハンデが分からない
+    assert_eq!(found(SearchQuery { handicap, ..q() }), (vec![(3, 1)], same));
+    assert_eq!(found(SearchQuery { track: first.at_start.situation, ..q() }).1, 16);
+    assert_eq!(found(SearchQuery { track: Some(1), ..q() }).1, 0);
+    assert_eq!(found(SearchQuery { grade: Some("普通開催".into()), ..q() }).1, 16);
+    assert_eq!(found(SearchQuery { grade: Some("G1".into()), ..q() }).1, 0);
+    info["raceWeather"] = Value::Null;
+    s.ingest(&Resource::Info(other), &info, later()).unwrap();
+    let rows = s.search(&SearchQuery { track: first.at_start.situation, ..q() }).unwrap().rows;
+    assert_eq!(rows.len(), 8, "発走時の天候がまだのレースは入れない");
     let choices = s.search_choices().unwrap();
     assert_eq!((choices.distances, choices.nighters), (vec![3100, 4100], vec!["ミッドナイト".to_owned()]));
+    assert_eq!(
+        (choices.grades, choices.handicaps.contains(&handicap.unwrap())),
+        (vec!["普通開催".to_owned()], true)
+    );
 }
 
 /// オッズの数と、欠けている日の一覧

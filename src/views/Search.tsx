@@ -1,18 +1,22 @@
-import { Activity, useContext, useState } from "react";
+import { Activity, useContext, useState, type ReactNode } from "react";
 import { api, type SearchQuery } from "../api";
 import { Car, ErrorText, PlayerLink } from "../components";
-import { BETS, dayLabel, finishLabel, meetingName, PLACES, placeName, seconds } from "../format";
+import { BETS, dayLabel, finishLabel, meetingName, PLACES, placeName, seconds, TRACKS } from "../format";
 import { LinksContext, useQuery, useShared } from "../hooks";
 import Memos from "./Memos";
 
 const BLANK = {
   player: "",
   favorites: false,
+  carNo: "",
+  handicap: "",
   place: "",
   from: "",
   to: "",
   raceName: "",
   distance: "",
+  track: "",
+  grade: "",
   nighter: "",
   memo: false,
   orderMin: "",
@@ -23,7 +27,9 @@ const BLANK = {
 type Form = typeof BLANK;
 /** 文字を入れるか選ぶ項目と、印を付ける項目 */
 type Field<T> = { [K in keyof Form]: Form[K] extends T ? K : never }[keyof Form];
-const ORDERS = [1, 2, 3, 4, 5, 6, 7, 8];
+const EIGHT = [1, 2, 3, 4, 5, 6, 7, 8];
+const ORDERS = EIGHT.map((n) => [n, `${n}着`] as const);
+const CARS = EIGHT.map((n) => [n, `${n}号車`] as const);
 
 /** 空欄は条件にしない */
 function toQuery(form: Form): SearchQuery {
@@ -42,6 +48,10 @@ function toQuery(form: Form): SearchQuery {
     distance: number(form.distance),
     nighter: form.nighter,
     raceName: form.raceName.trim(),
+    carNo: number(form.carNo),
+    handicap: number(form.handicap),
+    track: number(form.track),
+    grade: form.grade,
   };
 }
 
@@ -49,6 +59,29 @@ const KINDS = [
   ["race", "レース"],
   ["memo", "メモ"],
 ] as const;
+
+interface ChoiceProps extends React.ComponentProps<"select"> {
+  label: ReactNode;
+  /** 選ばないときの表示 */
+  none?: string;
+  options: readonly (readonly [value: string | number, label: string])[];
+}
+
+function Choice({ label, none = "指定なし", options, ...select }: ChoiceProps) {
+  return (
+    <label>
+      {label}{" "}
+      <select {...select}>
+        <option value="">{none}</option>
+        {options.map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 export default function Search() {
   const [kind, setKind] = useState<(typeof KINDS)[number][0]>("race");
@@ -109,86 +142,34 @@ function RaceSearch() {
           <label className="check">
             <input {...check("favorites")} /> お気に入りの選手
           </label>
-          <label>
-            場{" "}
-            <select {...field("place")}>
-              <option value="">全場</option>
-              {PLACES.map(([code, name]) => (
-                <option key={code} value={code}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Choice label="車番" options={CARS} {...field("carNo")} />
+          <Choice label="ハンデ" options={(choices?.handicaps ?? []).map((m) => [m, `${m}m`])} {...field("handicap")} />
+        </div>
+        <div className="row">
+          <Choice label="場" none="全場" options={PLACES} {...field("place")} />
           <label>
             期間 <input type="date" aria-label="開始日" {...field("from")} />
           </label>
           <label>
             〜 <input type="date" aria-label="終了日" {...field("to")} />
           </label>
+          <Choice label="グレード" options={(choices?.grades ?? []).map((name) => [name, name])} {...field("grade")} />
+          <Choice label="ナイター" options={(choices?.nighters ?? []).map((name) => [name, name])} {...field("nighter")} />
         </div>
         <div className="row">
           <label>
             レース名 <input placeholder="優勝戦 など" {...field("raceName")} />
           </label>
-          <label>
-            距離{" "}
-            <select {...field("distance")}>
-              <option value="">指定なし</option>
-              {choices?.distances.map((m) => (
-                <option key={m} value={m}>
-                  {m}m
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            ナイター{" "}
-            <select {...field("nighter")}>
-              <option value="">指定なし</option>
-              {choices?.nighters.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          </label>
+          <Choice label="距離" options={(choices?.distances ?? []).map((m) => [m, `${m}m`])} {...field("distance")} />
+          <Choice label="走路状態" options={Object.entries(TRACKS)} {...field("track")} />
           <label className="check">
             <input {...check("memo")} /> メモのあるレース
           </label>
         </div>
         <div className="row">
-          <label>
-            着順{" "}
-            <select aria-label="着順の上" {...field("orderMin")}>
-              <option value="">指定なし</option>
-              {ORDERS.map((n) => (
-                <option key={n} value={n}>
-                  {n}着
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            〜{" "}
-            <select aria-label="着順の下" {...field("orderMax")}>
-              <option value="">指定なし</option>
-              {ORDERS.map((n) => (
-                <option key={n} value={n}>
-                  {n}着
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            払戻{" "}
-            <select aria-label="賭式" {...field("betType")}>
-              <option value="">どの賭式でも</option>
-              {BETS.map(([code, name]) => (
-                <option key={code} value={code}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Choice label="着順" aria-label="着順の上" options={ORDERS} {...field("orderMin")} />
+          <Choice label="〜" aria-label="着順の下" options={ORDERS} {...field("orderMax")} />
+          <Choice label="払戻" aria-label="賭式" none="どの賭式でも" options={BETS} {...field("betType")} />
           <label>
             <input type="number" min={0} step={10} className="yen" aria-label="最低の払戻額" {...field("minRefund")} />{" "}
             円以上

@@ -179,15 +179,15 @@ test("検索で見つけたレースを開ける", async () => {
 test("検索の条件ごとの件数は、保存した応答から数えた数と同じ", async () => {
   const results = readAll(demo.db, "result/%").map(([resource, { raceResult }]) => {
     const race = resource.slice("result/".length);
-    return { race, info: readRaw(demo.db, `info/${race}`), players: raceResult.map((r: any) => r.playerCode) };
+    return { race, info: readRaw(demo.db, `info/${race}`), rows: raceResult as any[] };
   });
   const invoke = (command: string, args: object) =>
     app.js(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
   const favorites = (await invoke("players", { query: "", favorites: true })).players.map((p: any) => p.code);
   const memos = (await invoke("memos", { words: "" })).races.map((m: any) => `${m.place}/${m.date}/${m.raceNo}`);
   type Race = (typeof results)[number];
-  const count = (test: (race: Race) => boolean, player: (code: string) => boolean = () => true) =>
-    results.filter(test).reduce((sum, r) => sum + r.players.filter(player).length, 0);
+  const count = (test: (race: Race) => boolean, row: (row: any) => boolean = () => true) =>
+    results.filter(test).reduce((sum, r) => sum + r.rows.filter(row).length, 0);
 
   const control = async (text: string) =>
     app.js(`(() => {
@@ -195,12 +195,17 @@ test("検索の条件ごとの件数は、保存した応答から数えた数�
       const label = [...document.querySelectorAll("form label")].find((e) => e.textContent.trim().startsWith(${JSON.stringify(text)}));
       label.querySelector("input, select").setAttribute("data-test", "");
     })()`);
+  // 良でない日。何の日かは、架空の開催を作る乱数で決まる
+  const track = results.map((r) => r.info.raceSituationCode).find((code) => code !== 0);
   const cases: [label: string, value: string | true, expected: number][] = [
-    ["お気に入りの選手", true, count(() => true, (code) => favorites.includes(code))],
+    ["お気に入りの選手", true, count(() => true, (r) => favorites.includes(r.playerCode))],
     ["メモのあるレース", true, count((r) => memos.includes(r.race))],
     ["距離", "4100", count((r) => r.info.distance === 4100)],
     ["ナイター", "ミッドナイト", count((r) => r.info.nighterName === "ミッドナイト")],
     ["レース名", "杯 決勝", count((r) => r.info.raceName.includes("杯") && r.info.raceName.includes("決勝"))],
+    ["車番", "4", count(() => true, (r) => r.carNo === 4)],
+    ["ハンデ", "20", count(() => true, (r) => r.handicap === 20)],
+    ["走路状態", `${track}`, count((r) => r.info.raceSituationCode === track)],
   ];
   await app.click("button.tab", "検索");
   await app.click(".kinds button", "レース");

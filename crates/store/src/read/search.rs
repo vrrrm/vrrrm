@@ -1,6 +1,6 @@
 use super::{PLAYER_MATCH, cut, like_patterns};
 use crate::{Store, StoreError};
-use rusqlite::named_params;
+use rusqlite::{named_params, types::FromSql};
 use serde::{Deserialize, Serialize};
 
 /// 一度に出す件数。これより多ければ、条件を絞ってもらう
@@ -29,6 +29,11 @@ pub struct SearchQuery {
     pub nighter: Option<String>,
     /// 空白で区切った言葉が、すべて入ったレース名
     pub race_name: Option<String>,
+    pub car_no: Option<i64>,
+    pub handicap: Option<i64>,
+    /// 発走したときの走路状態のコード
+    pub track: Option<i64>,
+    pub grade: Option<String>,
 }
 
 /// 集めたレースにある値。条件の選択肢にする
@@ -37,6 +42,8 @@ pub struct SearchQuery {
 #[serde(rename_all = "camelCase")]
 pub struct SearchChoices {
     pub distances: Vec<i64>,
+    pub handicaps: Vec<i64>,
+    pub grades: Vec<String>,
     pub nighters: Vec<String>,
 }
 
@@ -71,20 +78,19 @@ const DAY_JOINS: &str = "LEFT JOIN race_days d ON d.place_code = r.place_code AN
 
 impl Store {
     pub fn search_choices(&self) -> Result<SearchChoices, StoreError> {
-        let distances = self
-            .conn
-            .prepare_cached("SELECT DISTINCT distance_m FROM races WHERE distance_m IS NOT NULL ORDER BY 1")?
-            .query_map([], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
-        let nighters = self
-            .conn
-            .prepare_cached(&format!(
-                "SELECT DISTINCT m.nighter_name FROM races r {DAY_JOINS}
-                  WHERE m.nighter_name IS NOT NULL ORDER BY 1"
-            ))?
-            .query_map([], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
-        Ok(SearchChoices { distances, nighters })
+        Ok(SearchChoices {
+            distances: self.distinct("distance_m", "races")?,
+            handicaps: self.distinct("handicap_m", "entries")?,
+            grades: self.distinct("m.grade_name", &format!("races r {DAY_JOINS}"))?,
+            nighters: self.distinct("m.nighter_name", &format!("races r {DAY_JOINS}"))?,
+        })
+    }
+
+    fn distinct<T: FromSql>(&self, column: &str, from: &str) -> Result<Vec<T>, StoreError> {
+        let sql = format!("SELECT DISTINCT {column} FROM {from} WHERE {column} IS NOT NULL ORDER BY 1");
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// 収集した結果から探す。1行が、1人の1走
@@ -97,6 +103,7 @@ impl Store {
                FROM races r
                JOIN results x USING (race_id)
                JOIN players p USING (player_code)
+               LEFT JOIN entries e ON e.race_id = x.race_id AND e.car_no = x.car_no
                {DAY_JOINS}
               WHERE (:like = '%%' OR x.player_code IN (SELECT player_code FROM players WHERE {PLAYER_MATCH}))
                 AND (:place IS NULL OR r.place_code = :place)
@@ -112,6 +119,11 @@ impl Store {
                 AND (:distance IS NULL OR r.distance_m = :distance)
                 AND (:nighter IS NULL OR m.nighter_name = :nighter)
                 AND (:race_name IS NULL OR has_words(r.race_name, :race_name))
+                AND (:car_no IS NULL OR x.car_no = :car_no)
+                AND (:handicap IS NULL OR e.handicap_m = :handicap)
+                -- 発走時点の天候がまだなら、走路状態の 0 は「良」ではなく未発表かもしれない
+                AND (:track IS NULL OR r.race_situation = :track AND r.race_weather IS NOT NULL)
+                AND (:grade IS NULL OR m.grade_name = :grade)
               ORDER BY r.race_date DESC, r.place_code, r.race_no,
                        x.finish_order IS NULL, x.finish_order, x.car_no
               LIMIT :limit"
@@ -122,6 +134,7 @@ impl Store {
             ":refund": q.min_refund, ":bet": text(&q.bet_type), ":limit": LIMIT as i64 + 1,
             ":favorites": q.favorites, ":memo": q.memo, ":distance": q.distance,
             ":nighter": text(&q.nighter), ":race_name": text(&q.race_name),
+            ":car_no": q.car_no, ":handicap": q.handicap, ":track": q.track, ":grade": text(&q.grade),
         };
         let rows = stmt
             .query_map(params, |r| {

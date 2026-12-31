@@ -19,7 +19,7 @@ export const BETS: readonly (readonly [string, string])[] = [
 ];
 
 const KINDS: Record<string, string> = { info: "レース情報", program: "出走表", result: "結果", odds: "オッズ" };
-const TRACKS: Record<number, string> = { 0: "良", 1: "湿", 2: "風", 3: "油", 4: "荒", 5: "斑" };
+export const TRACKS: Record<number, string> = { 0: "良", 1: "湿", 2: "風", 3: "油", 4: "荒", 5: "斑" };
 const WEEK = "日月火水木金土";
 
 export const placeName = (code: number | null) =>

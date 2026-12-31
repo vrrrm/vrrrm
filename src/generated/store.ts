@@ -224,7 +224,7 @@ odds: Array<OddsRow>, };
 /**
  * 集めたレースにある値。条件の選択肢にする
  */
-export type SearchChoices = { distances: Array<number>, nighters: Array<string>, };
+export type SearchChoices = { distances: Array<number>, handicaps: Array<number>, grades: Array<string>, nighters: Array<string>, };
 
 export type SearchPage = { rows: Array<SearchRow>, hasMore: boolean, };
 
@@ -251,7 +251,11 @@ nighter?: string,
 /**
  * 空白で区切った言葉が、すべて入ったレース名
  */
-raceName?: string, };
+raceName?: string, carNo?: number, handicap?: number, 
+/**
+ * 発走したときの走路状態のコード
+ */
+track?: number, grade?: string, };
 
 export type SearchRow = { place: number, date: string, raceNo: number, title: string | null, raceName: string | null, finishOrder: number | null, accidentName: string | null, carNo: number, playerCode: string, playerName: string, raceMs: number | null, stMs: number | null, };
 
