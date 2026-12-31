@@ -42,6 +42,14 @@ npm run build
 cargo test -p store -- --ignored --nocapture
 ```
 
+まだ見たことのないコードや形の応答が手元の DB にないかは、次で探せます。ふだんのアプリの DB を書き込めない形で開き、公式サイトには何も送りません。
+
+```powershell
+cargo test -p store --test unseen -- --ignored --nocapture
+```
+
+見つかったら失敗し、一覧が出ます。意味を確かめたら、環境変数 `UPDATE_KNOWN` を `1` にして実行すると、`crates/store/tests/known_shapes.txt` に足されます。このファイルに入るのは項目の名前と型と、コードのような決まった値だけです。
+
 ## アイコン
 
 元の絵は `src-tauri/icons` の SVG です。直したら、次で全サイズを作り直します。
