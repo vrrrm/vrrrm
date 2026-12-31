@@ -80,7 +80,8 @@ test("知らないコードを、知っているふりをして出さない", ()
   assert.equal(trackLabel(0), "良");
   assert.equal(trackLabel(2), "風");
   assert.equal(trackLabel(4), "荒");
-  assert.equal(trackLabel(3), "");
+  assert.equal(trackLabel(3), "油");
+  assert.equal(trackLabel(6), "");
   assert.equal(trackLabel(null), "");
 });
 

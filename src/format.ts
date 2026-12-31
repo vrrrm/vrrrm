@@ -17,7 +17,7 @@ export const BETS: readonly (readonly [string, string])[] = [
 ];
 
 const KINDS: Record<string, string> = { info: "レース情報", program: "出走表", result: "結果", odds: "オッズ" };
-const TRACKS: Record<number, string> = { 0: "良", 1: "湿", 2: "風", 4: "荒", 5: "斑" };
+const TRACKS: Record<number, string> = { 0: "良", 1: "湿", 2: "風", 3: "油", 4: "荒", 5: "斑" };
 const WEEK = "日月火水木金土";
 
 export const placeName = (code: number | null) =>
@@ -79,7 +79,7 @@ export const comboLabel = (bet: string, cars: readonly (number | string)[]) =>
 /** 周回の順位の見出し。最後はゴール線の通過順 */
 export const lapLabel = (index: number, count: number) => (index === count - 1 ? "ゴール" : `${index + 1}周目`);
 
-/** 走路状態のコード。意味を確かめられたものだけを出す(3 はまだ見ていない) */
+/** 走路状態のコード。意味を確かめられたものだけを出す */
 export const trackLabel = (code: number | null) =>
   code === null ? "" : (TRACKS[code] ?? "");
 
