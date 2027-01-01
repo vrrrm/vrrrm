@@ -21,7 +21,7 @@ pub struct RaceInfo {
     pub distance_m: Option<i64>,
     pub start_time: Option<String>,
     pub vote_close_time: Option<String>,
-    /// 発表時点
+    /// 応答を受けたときの、場の最新の値。どのレースの応答にも同じ値が入り、走り終えた後も変わる
     pub before: Conditions,
     /// 発走時点
     pub at_start: Conditions,

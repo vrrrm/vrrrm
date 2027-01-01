@@ -308,6 +308,7 @@ fn a_race_shows_everything_that_was_saved() {
     let r = s.race(&race).unwrap().unwrap();
     assert_eq!((r.race_name.as_deref(), r.start_time.as_deref()), (Some("架空特別"), Some("10:56")));
     assert_eq!((r.before.temp, r.at_start.temp, r.at_start.situation), (Some(2.0), Some(5.0), Some(5)));
+    assert_eq!(r.before_checked_at.as_deref(), Some("2026-12-29T19:00:00"));
     assert_eq!(r.entries.iter().map(|e| e.car_no).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6, 7, 8]);
     assert_eq!((r.entries[0].player_name.as_str(), r.entries[0].trial_ms), ("架空　一郎", Some(3410)));
 

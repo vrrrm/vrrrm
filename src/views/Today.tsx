@@ -189,6 +189,7 @@ function Coming({ tomorrow, next }: { tomorrow: ComingRow[]; next: ComingRow[] }
 function MeetingCard({ meeting: m }: { meeting: LiveMeeting }) {
   const { openRace } = useContext(LinksContext);
   const { day, next } = m;
+  const title = day.title && meetingName(day.title);
   const tags = [day.gradeName, day.dayNo && `${day.dayNo}日目`, day.nighterName].filter(Boolean);
   const race = next && [
     `${next.raceNo}R`,
@@ -204,7 +205,7 @@ function MeetingCard({ meeting: m }: { meeting: LiveMeeting }) {
       <h3>
         {placeName(day.place)} <small>{tags.join(" / ")}</small>
       </h3>
-      {day.title && <p title={day.title}>{meetingName(day.title)}</p>}
+      {title && title !== day.gradeName && <p title={day.title ?? undefined}>{title}</p>}
       <p>{race ? race.filter(Boolean).join(" / ") : nothing}</p>
       {next && (
         <Deadline

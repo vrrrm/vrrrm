@@ -297,9 +297,13 @@ export type RaceDetail = { raceName: string | null, distanceM: number | null, st
  */
 timesCheckedAt: string | null, 
 /**
- * 発表時点
+ * レース情報を取ったときの、場の最新の値。走り終えた後に取れば、発走時より後の値になる
  */
 before: Weather, 
+/**
+ * `before` を確かめたとき
+ */
+beforeCheckedAt: string | null, 
 /**
  * 発走時点
  */

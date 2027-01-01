@@ -149,8 +149,7 @@ function Race({ place, date, raceNo, detail: r, odds, bet, history, historyError
         {r.results.length > 0 && <OfficialPage place={place} date={date} raceNo={raceNo} />}
       </div>
       <RaceDeadline place={place} date={date} raceNo={raceNo} time={r.voteCloseTime} checkedAt={r.timesCheckedAt} />
-      <WeatherLine label="発走時" weather={r.atStart} />
-      <WeatherLine label="発表時" weather={r.before} />
+      <WeatherLine race={r} />
 
       <h4>結果</h4>
       {r.partial && (
@@ -222,7 +221,7 @@ function RaceDeadline({ time, date, ...race }: RaceDeadlineProps) {
   );
 }
 
-function WeatherLine({ label, weather: w }: { label: string; weather: Weather }) {
+function weatherFacts(w: Weather): string {
   const track = trackLabel(w.situation);
   const facts = [
     w.weather,
@@ -230,13 +229,17 @@ function WeatherLine({ label, weather: w }: { label: string; weather: Weather })
     w.temp !== null && `気温 ${w.temp}℃`,
     w.humid !== null && `湿度 ${w.humid}%`,
     w.roadTemp !== null && `走路温度 ${w.roadTemp}℃`,
-  ].filter(Boolean);
-  if (facts.length === 0) return null;
-  return (
-    <p className="muted weather">
-      {label}: {facts.join(" / ")}
-    </p>
-  );
+  ];
+  return facts.filter(Boolean).join(" / ");
+}
+
+/** 発走時の天候。まだなければ、取ったときの場の天候を、いつのものかを添えて出す */
+function WeatherLine({ race: r }: { race: RaceDetail }) {
+  const atStart = weatherFacts(r.atStart);
+  const latest = weatherFacts(r.before);
+  if (!atStart && !latest) return null;
+  const at = r.beforeCheckedAt && `(${timeLabel(r.beforeCheckedAt)} 時点)`;
+  return <p className="muted weather">{atStart ? `発走時: ${atStart}` : `場の天候${at ?? ""}: ${latest}`}</p>;
 }
 
 function Results({ rows }: { rows: RaceDetail["results"] }) {

@@ -240,8 +240,10 @@ pub struct RaceDetail {
     pub vote_close_time: Option<String>,
     /// 発走と締切の時刻を確かめたとき
     pub times_checked_at: Option<String>,
-    /// 発表時点
+    /// レース情報を取ったときの、場の最新の値。走り終えた後に取れば、発走時より後の値になる
     pub before: Weather,
+    /// `before` を確かめたとき
+    pub before_checked_at: Option<String>,
     /// 発走時点
     pub at_start: Weather,
     pub entries: Vec<EntryRow>,
@@ -266,10 +268,11 @@ impl Store {
             .prepare_cached(&format!(
                 "SELECT race_name, distance_m, {PARTIAL_RESULT},
                         pre_weather, pre_temp, pre_humid, pre_road_temp, pre_situation,
-                        race_weather, race_temp, race_humid, race_road_temp, race_situation
+                        race_weather, race_temp, race_humid, race_road_temp, race_situation,
+                        (SELECT checked_at FROM resource_state WHERE resource = ?2)
                    FROM races r WHERE race_id = ?1"
             ))?
-            .query_row([race.id()], |r| {
+            .query_row((race.id(), Resource::Info(*race).to_string()), |r| {
                 let weather = |from: usize| -> rusqlite::Result<Weather> {
                     let weather: Option<String> = r.get(from)?;
                     let situation: Option<i64> = r.get(from + 4)?;
@@ -290,6 +293,7 @@ impl Store {
                     vote_close_time: None,
                     times_checked_at: None,
                     before: weather(3)?,
+                    before_checked_at: r.get(13)?,
                     at_start: weather(8)?,
                     entries: Vec::new(),
                     versus: Vec::new(),

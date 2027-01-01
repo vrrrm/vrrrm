@@ -113,6 +113,12 @@ test("本日の開催から、発走前のレースを開ける", async () => {
   await app.click("article.card button", "レースを見る");
   await app.until("p", "結果はまだありません。");
   assert.equal((await app.cells("table.entries")).length, 8);
+  const [today] = readRaw(demo.db, "hold/today").today;
+  const info = readRaw(demo.db, `info/${today.placeCode}/${today.periodStartDate}/1`);
+  const [, month, date] = today.periodStartDate.split("-").map(Number);
+  const text = await app.text("p.weather");
+  assert.ok(text.startsWith(`場の天候(${month}/${date} 08:30 時点): ${info.weather} / `), text);
+  assert.ok(text.includes(`気温 ${Number(info.temp)}℃`), text);
 });
 
 test("お気に入りの選手が乗るレースと、これからの開催が分かる", async () => {
@@ -146,6 +152,12 @@ test("結果と出走表は、保存した応答と同じ", async () => {
     (await app.cells("table.entries")).map((r) => r.slice(0, 5)),
     playerList.map((p: any) => [`${p.carNo}`, name(p.playerName), `${p.age}`, p.rank, `${p.handicap}m`]),
   );
+  // 走り終えたレースには、発走時の天候だけを出す。場の天候は、その後に変わっている
+  const info = readRaw(demo.db, `info/3/${day}/12`);
+  assert.notEqual(info.temp, info.raceTemp);
+  const text = await app.text("p.weather");
+  assert.ok(text.startsWith(`発走時: ${info.raceWeather} / `) && text.includes(`気温 ${Number(info.raceTemp)}℃`), text);
+  assert.ok(!text.includes("場の天候"), text);
 });
 
 test("近況は、出走表の応答と同じ", async () => {
