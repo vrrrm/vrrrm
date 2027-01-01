@@ -1,6 +1,6 @@
 //! 出走表に付いてくる近況。表には残さず、画面に出すときに原本から読む。
 
-use crate::scalar::{int, lap_millis, millis, real, text};
+use crate::scalar::{int, lap_millis, real, text};
 use serde_json::Value;
 
 /// 2連対率と、その元になった数
@@ -43,7 +43,8 @@ pub struct Form {
     pub rate3: Option<f64>,
 }
 
-/// 出走表の応答から近況を読む。おまけなので、読めない項目は空にする
+/// 出走表の応答から近況を読む。おまけなので、読めない項目は空にする。
+/// 元になる走がない値は、応答では 0 で来る。本当に 0 だったように見えるので、これも空にする
 pub fn recent_form(body: &Value) -> Vec<Form> {
     let players = body.get("playerList").and_then(Value::as_array);
     players
@@ -53,23 +54,26 @@ pub fn recent_form(body: &Value) -> Vec<Form> {
             let code = text(p, "playerCode")?;
             let of = |list: &str| body.get(list).and_then(|l| l.get(&code)).unwrap_or(&Value::Null);
             let (recent, half, career) = (of("latest90List"), of("latest180List"), of("winList"));
-            let last10 = recent.get("latest10OrderCount").unwrap_or(&Value::Null);
+            // "ohter" は公式の綴り
+            let last10 = recent.get("latest10OrderCount").and_then(|v| all(v, ["1", "2", "3", "ohter"]));
+            let rate10 = |key| real(p, key).filter(|_| last10 != Some([0; 4]));
+            let trial_ms = lap_millis(recent, "goodTrackTraialAve");
+            let race_ms = lap_millis(recent, "goodTrackRaceAve");
             Some(Form {
                 car_no: int(p, "carNo")?,
                 other_races: ["anotherRaceNo", "anotherRaceNo2"]
                     .iter()
                     .filter_map(|key| int(p, key).filter(|n| *n > 0))
                     .collect(),
-                // "ohter" は公式の綴り
-                last10: all(last10, ["1", "2", "3", "ohter"]),
-                last10_rate2: real(p, "rate2"),
-                last10_rate3: real(p, "rate3"),
-                st_ms: millis(recent, "stAve"),
-                trial_ms: lap_millis(recent, "goodTrackTraialAve"),
-                race_ms: lap_millis(recent, "goodTrackRaceAve"),
+                last10,
+                last10_rate2: rate10("rate2"),
+                last10_rate3: rate10("rate3"),
+                st_ms: lap_millis(recent, "stAve"),
+                trial_ms,
+                race_ms,
                 best_ms: lap_millis(recent, "goodTrackRaceBest"),
                 best_place: text(recent, "goodTrackRaceBestPlace"),
-                gap_ms: int(p, "raceDev"),
+                gap_ms: trial_ms.and(race_ms).and_then(|_| int(p, "raceDev")),
                 good: share(half.get("goodTrackOdds")),
                 wet: share(half.get("wetTrackOdds")),
                 year_wins: int(career, "thisYearWinCount"),
@@ -98,7 +102,8 @@ fn share(v: Option<&Value>) -> Option<Share> {
     let v = v?;
     let ratio = text(v, "ratio")?;
     let (hits, runs) = ratio.split_once('/')?;
-    Some(Share { rate2: real(v, "rate2")?, hits: hits.trim().parse().ok()?, runs: runs.trim().parse().ok()? })
+    let (hits, runs) = (hits.trim().parse().ok()?, runs.trim().parse().ok()?);
+    (runs > 0).then_some(Share { rate2: real(v, "rate2")?, hits, runs })
 }
 
 #[cfg(test)]
@@ -134,6 +139,44 @@ mod tests {
             rate3: Some(50.4),
         };
         assert_eq!(forms[1], form);
+    }
+
+    /// しばらく走っていない選手。公式は、値がないところに 0 を入れてくる
+    #[test]
+    fn zeros_without_runs_are_left_empty() {
+        let mut body = fixtures::program(&fixtures::key(1));
+        body["playerList"][0]["rate2"] = json!("0.0");
+        body["playerList"][0]["rate3"] = json!("0.0");
+        body["playerList"][0]["raceDev"] = json!("000");
+        body["latest90List"]["0001"] = json!({
+            "latest10OrderCount": {"1": 0, "2": 0, "3": 0, "ohter": 0}, "runCount": 0, "stAve": "0.00",
+            "goodTrackTraialAve": "0.00", "goodTrackRaceAve": "0.000", "goodTrackRaceBest": "0.000",
+            "goodTrackRaceBestPlace": null
+        });
+        let none = json!({"rate2": "0.0", "ratio": "0/0", "runCount": 0});
+        body["latest180List"]["0001"] = json!({"goodTrackOdds": none, "wetTrackOdds": none});
+        let all = recent_form(&body);
+        let form = &all[0];
+        let empty = Form {
+            car_no: form.car_no,
+            other_races: form.other_races.clone(),
+            last10: Some([0; 4]),
+            year_wins: form.year_wins,
+            year_finals: form.year_finals,
+            wins: form.wins,
+            places: form.places,
+            rate1: form.rate1,
+            rate2: form.rate2,
+            rate3: form.rate3,
+            ..Form::default()
+        };
+        assert_eq!(*form, empty);
+        assert!(form.wins.is_some() && form.rate1.is_some(), "通算は残る");
+        assert_eq!(all[1].wet, Some(Share { rate2: 0.0, hits: 0, runs: 3 }), "走っての 0% は残す");
+
+        // 着外ばかりの 0% は、本当の 0%
+        body["latest90List"]["0001"]["latest10OrderCount"]["ohter"] = json!(10);
+        assert_eq!(recent_form(&body)[0].last10_rate2, Some(0.0));
     }
 
     /// 走ったことのない選手や、形の変わった応答
