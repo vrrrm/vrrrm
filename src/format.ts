@@ -123,6 +123,12 @@ export const hasAllResults = (d: DayRow) => d.finalRaceNo !== null && d.results 
 /** オッズの足りないレースの数 */
 export const missingOdds = (d: DayRow) => Math.max(0, raceCount(d) - d.odds);
 
+/** この日を集めるのに送る件数の見当。1レースに、レース情報、出走表、結果、オッズの4件。最終レースが分からなければ12レースとみなす */
+export function requestCount(d: DayRow): number {
+  const races = d.finalRaceNo ?? Math.max(d.races, 12);
+  return Math.max(0, (races - d.races) * 2 + (races - d.results) + (races - d.odds));
+}
+
 /** どこまで集めてあるか。結果がそろっていても、オッズが欠けていれば、そのことを出す */
 export function progressLabel(d: DayRow): string {
   if (d.races === 0) return "未収集";

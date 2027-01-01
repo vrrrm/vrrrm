@@ -46,6 +46,21 @@ pub(crate) fn odds_still_available(now: DateTime) -> (Date, Date) {
     (today.saturating_sub(Span::new().days(ODDS_KEPT_DAYS)), today)
 }
 
+/// 1R が0件だったので、開催はなかったとみなす日か。また確かめる時期が来れば偽に戻る
+pub(crate) fn had_no_races(
+    conn: &Connection,
+    place: i64,
+    date: &str,
+    now: DateTime,
+) -> Result<bool, StoreError> {
+    let first: Resource = format!("info/{place}/{date}/1").parse()?;
+    let blank: Option<bool> = conn
+        .prepare_cached("SELECT state IN ('empty', 'gone') FROM resource_state WHERE resource = ?1")?
+        .query_row([first.to_string()], |r| r.get(0))
+        .optional()?;
+    Ok(blank == Some(true) && !should_fetch(conn, &first, now)?)
+}
+
 /// 結果が出はじめるはずの時刻。発走時刻が分からなければ None
 fn finish_expected_at(conn: &Connection, race: &RaceKey) -> Result<Option<DateTime>, StoreError> {
     let start: Option<String> = conn

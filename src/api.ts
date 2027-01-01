@@ -74,6 +74,8 @@ export const api = {
   /** `place` が `null` なら全場 */
   collectRecent: (place: number | null) => invoke<void>("collect_recent", { place }),
   collectRange: (place: number, from: string, to: string) => invoke<void>("collect_range", { place, from, to }),
+  /** `oddsGaps` の日を、古い日から `days` 日分だけ集める */
+  collectGaps: (place: number | null, days: number) => invoke<void>("collect_gaps", { place, days }),
   pause: () => invoke<void>("collector_pause"),
   resume: () => invoke<void>("collector_resume"),
   clear: () => invoke<void>("collector_clear"),

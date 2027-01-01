@@ -10,6 +10,7 @@ let app: App;
 let day: string;
 
 const name = (raw: string) => raw.replace(/\s+/g, " ");
+const PLACES = new Map([[2, "川口"], [3, "伊勢崎"], [4, "浜松"], [5, "飯塚"], [6, "山陽"]]);
 const openRace = async (raceNo: number, label = "3日目") => {
   await app.click("button.tab", "開催・レース");
   await app.click("aside button.item", label);
@@ -296,9 +297,51 @@ test("事故と欠車が分かる", async () => {
   assert.equal(await app.count("table.entries tr.absent"), 1);
 });
 
-test("オッズの欠けた日を、一覧から見つけられる", async () => {
+test("オッズの欠けた日とまだ集めていない日を、古い順の一覧から見つけられる", async () => {
+  // 開催があったと分かる日。集めた出走表の過去成績と、最近の開催の一覧から
+  const held = new Set<string>();
+  for (const [, body] of readAll(demo.db, "program/%")) {
+    for (const value of Object.values<any>(body).flatMap((list) => Object.values<any>(list ?? {}))) {
+      for (const r of Array.isArray(value) ? value : (value?.raceList ?? [])) held.add(`${r.raceDate}/${r.placeCode}`);
+    }
+  }
+  for (const [, meetings] of readAll(demo.db, "hold/recent/%")) {
+    for (const m of meetings) for (const r of m.raceList) held.add(`${r.raceDate}/${m.placeCode}`);
+  }
+  const odds = new Map<string, number>();
+  for (const key of new Set(readAll(demo.db, "odds/%").map(([resource]) => resource))) {
+    const [, place, date] = key.split("/");
+    odds.set(`${date}/${place}`, (odds.get(`${date}/${place}`) ?? 0) + 1);
+  }
+  const oldest = new Date(Date.parse(day) - 30 * 86_400_000).toISOString().slice(0, 10);
+  const expected = [...held]
+    .filter((key) => key.slice(0, 10) >= oldest && key.slice(0, 10) <= day && odds.get(key) !== 12)
+    .sort()
+    .map((key) => {
+      const [date = "", place] = key.split("/");
+      const [, month, dayOfMonth] = date.split("-").map(Number);
+      return [PLACES.get(Number(place)), `${month}/${dayOfMonth}`, odds.has(key) ? `オッズ ${odds.get(key)}/12R` : "未収集"];
+    });
+  assert.ok(expected.length > 5 && expected.length <= 20, `${expected.length} 日`);
+
+  await app.click("button.tab", "開催・レース");
+  await app.until(".gaps h3", `オッズが足りない日 ${expected.length} 日(古い順)`);
+  assert.equal(await app.count(".gaps button", `${expected.length} 日分をまとめて集める`), 1);
+  assert.equal(await app.count(".gaps button.item"), 5);
+  await app.click(".gaps button", `ほかの ${expected.length - 5} 日も出す`);
+  const shown: string[][] = await app.js(
+    `[...document.querySelectorAll(".gaps button.item")].map((b) => [...b.children].map((c) => c.textContent.replace(/\\(.*/, "")))`,
+  );
+  assert.deepEqual(shown, expected);
+
+  // まだ何も集めていない日も、開けば集めるボタンがある
+  await app.click(".gaps button", "未収集");
+  await app.until(".content button", "この日の足りない分を集める");
+  assert.equal(await app.count(".content table"), 0);
   await app.click(".gaps button", "オッズ 9/12R");
   await app.until(".content", "オッズが 3 レース分足りません。");
+  await app.click(".gaps button", "古い日だけにする");
+  assert.equal(await app.count(".gaps button.item"), 5);
 });
 
 test("メモは、書いたレースに残る", async () => {

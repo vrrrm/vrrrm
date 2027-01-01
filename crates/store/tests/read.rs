@@ -881,7 +881,11 @@ fn odds_of(s: &Store, now: DateTime) -> (i64, Vec<(i64, String)>) {
 fn missing_odds_are_noticed_while_they_can_still_be_fetched() {
     let mut s = store();
     let isesaki = |days: &[&str]| days.iter().map(|d| (3, (*d).to_owned())).collect::<Vec<_>>();
-    assert_eq!(odds_of(&s, later()), (0, isesaki(&["12-26"])), "まだ集めていない日は並べない");
+    // ほかの日は、0件だったと確かめておく
+    for first in [key(3, 24, 1), key(2, 25, 1), key(3, 25, 1)] {
+        s.mark_empty(&Resource::Info(first), date(2027, 1, 4).at(9, 0, 0, 0)).unwrap();
+    }
+    assert_eq!(odds_of(&s, later()), (0, isesaki(&["12-26"])));
 
     for no in 1..=10 {
         s.ingest(&Resource::Odds(key(3, 26, no)), &fixtures::odds(), later()).unwrap();
@@ -927,15 +931,15 @@ fn odds_taken_before_the_vote_closed_are_still_missing() {
 #[test]
 fn days_with_missing_odds_are_listed_from_the_oldest() {
     let mut s = store();
-    for k in [key(3, 24, 1), key(2, 25, 1), key(3, 25, 1)] {
-        s.ingest(&Resource::Result(k), &fixtures::result(&k), later()).unwrap();
-    }
+    // 12/25 の伊勢崎だけは、レースを集めてある
+    let k = key(3, 25, 1);
+    s.ingest(&Resource::Result(k), &fixtures::result(&k), later()).unwrap();
     let list = |place, now| -> Vec<(i64, String)> {
         let days = s.odds_gaps(place, now).unwrap();
         days.into_iter().map(|d| (d.place, d.date[8..].to_owned())).collect()
     };
     let all = [(3, "24"), (2, "25"), (3, "25"), (3, "26")].map(|(p, d)| (p, d.to_owned()));
-    assert_eq!(list(None, later()), all);
+    assert_eq!(list(None, later()), all, "一覧にあるだけの日も入れる");
     assert_eq!(list(Some(2), later()), all[1..2]);
     // 開催の途中の日は、まだ欠けているとは言えない
     assert_eq!(list(None, day(26).at(18, 0, 0, 0)), all[..3]);
@@ -944,6 +948,58 @@ fn days_with_missing_odds_are_listed_from_the_oldest() {
     // 約1か月たつと、もう取れない
     assert_eq!(list(None, date(2027, 1, 24).at(9, 0, 0, 0)), all);
     assert_eq!(list(None, date(2027, 1, 25).at(9, 0, 0, 0)), all[1..]);
+}
+
+#[test]
+fn days_never_collected_are_found_in_past_runs() {
+    let mut s = store();
+    let run = |day: &str, place: i64| json!({"raceDate": day, "placeCode": place, "raceNo": 12, "order": "3", "raceTime": "3.500"});
+    let mut body = fixtures::program(&key(3, 26, 3));
+    body["latest3List"] = json!({
+        // 12/24 の伊勢崎は一覧にもある。12/27 は、この出走表より後に分かったことにする
+        "0001": [run("2026-12-24", 3), run("2026-12-02", 6), run("2026-12-27", 5)],
+        "0002": [run("2026-12-02", 6), run("2026-12-02", 2), run("2026-11-28", 4), run("2026-11-27", 4)],
+    });
+    s.ingest(&Resource::Program(key(3, 26, 3)), &body, later()).unwrap();
+    let list = |s: &Store, place, now| -> Vec<(i64, String, i64)> {
+        let days = s.odds_gaps(place, now).unwrap();
+        days.into_iter().map(|d| (d.place, d.date[5..].to_owned(), d.races)).collect()
+    };
+    let row = |place: i64, day: &str, races: i64| (place, day.to_owned(), races);
+    let all = [
+        row(4, "11-28", 0),
+        row(2, "12-02", 0),
+        row(6, "12-02", 0),
+        row(3, "12-24", 0),
+        row(2, "12-25", 0),
+        row(3, "12-25", 0),
+        row(3, "12-26", 3),
+        row(5, "12-27", 0),
+    ];
+    // 31 日前の 11/28 までは、まだ取れるはず
+    assert_eq!(list(&s, None, later()), all);
+    assert_eq!(list(&s, Some(2), later()), [all[1].clone(), all[4].clone()]);
+    assert_eq!(list(&s, None, day(27).at(20, 0, 0, 0)).last(), Some(&all[6]), "今日はまだ途中");
+
+    // 開催の一覧には足さないが、選べば集められる
+    assert!(s.days(None, 100).unwrap().days.iter().all(|d| d.date.as_str() > "2026-12-23"));
+    let missed = s.day(6, day(2)).unwrap().unwrap();
+    assert_eq!((missed.day.races, missed.races.len()), (0, 0));
+    assert_eq!(missed.next.map(|d| (d.place, d.date)), Some((3, "2026-12-24".to_owned())));
+    assert_eq!(s.day(6, day(3)).unwrap(), None);
+    assert_eq!(s.day(5, day(2)).unwrap(), None, "同じ日の、ほかの場");
+
+    // 0件だった日は、次に確かめる日まで出さない。7日を過ぎて0件なら、もう出さない
+    s.mark_empty(&Resource::Info(key(5, 27, 1)), later()).unwrap();
+    s.mark_empty(&Resource::Info(key(6, 2, 1)), later()).unwrap();
+    let left: Vec<_> = all.iter().filter(|d| d.0 < 5).cloned().collect();
+    assert_eq!(list(&s, None, later()), left);
+    let next = day(30).at(9, 0, 0, 0);
+    assert_eq!(list(&s, None, next).last(), Some(&all[7]));
+    assert!(!list(&s, None, next).contains(&all[2]));
+    // 1R の情報だけで止まっている日は、まだ集めていない
+    s.ingest(&Resource::Info(key(5, 27, 1)), &fixtures::info(&key(5, 27, 1)), next).unwrap();
+    assert_eq!(list(&s, None, next).last(), Some(&all[7]));
 }
 
 #[test]

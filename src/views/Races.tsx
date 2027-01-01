@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type DayDetail, type DayRow, type RaceRef } from "../api";
 import { ErrorText, FetchButton } from "../components";
-import { dayLabel, hasAllResults, meetingName, missingOdds, PLACES, placeName, progressLabel } from "../format";
+import { dayLabel, hasAllResults, meetingName, missingOdds, PLACES, placeName, progressLabel, requestCount } from "../format";
 import { useArrows, useQuery, useShared } from "../hooks";
 import RacePane from "./RacePane";
 
@@ -88,19 +88,27 @@ export default function Races({ race, onSelect }: Props) {
   );
 }
 
-/** オッズは後から取れなくなるので、欠けている日を一覧の先頭にも出す */
+/** オッズが足りない日の、はじめに出す数。集めはじめたときは、何十日もある */
+const GAPS = 5;
+/** 1度に集める日数。1日に送れる数を使い切ると、その日のレースも取れなくなるので、半分までにする */
+const BULK = 20;
+
+/** オッズは後から取れなくなるので、まだ集めていない日と欠けている日を、一覧の先頭にも出す */
 function OddsGaps({ place, race, onSelect }: { place: number | null; race: RaceRef | null; onSelect: (race: RaceRef) => void }) {
   const { revision } = useShared();
+  const [all, setAll] = useState(false);
   const { data, error } = useQuery(`gaps/${place}`, () => api.oddsGaps(place), { revision, keep: true });
   if (error) return <ErrorText>{error}</ErrorText>;
   if (!data?.length) return null;
+  const more = data.length - GAPS;
   return (
     <div className="gaps">
-      <h3 className="date">オッズが足りない日(古い順)</h3>
+      <h3 className="date">オッズが足りない日 {data.length} 日(古い順)</h3>
       <p className="muted">
-        オッズは、開催から約1か月で公式サイトから取れなくなります。日を選んで「この日の足りない分を集める」を押すと集まります。
+        オッズは、開催から約1か月で公式サイトから取れなくなります。未収集の日は、開催の一覧と、集めた出走表の過去成績から見つけたものです。
       </p>
-      {data.map((d) => (
+      <CollectGaps place={place} days={data.slice(0, BULK)} rest={data.length > BULK} />
+      {(all ? data : data.slice(0, GAPS)).map((d) => (
         <button
           key={`${d.place}/${d.date}`}
           type="button"
@@ -110,12 +118,41 @@ function OddsGaps({ place, race, onSelect }: { place: number | null; race: RaceR
         >
           <strong>{placeName(d.place)}</strong>
           <span>{dayLabel(d.date)}</span>
-          <span className="tag">
-            オッズ {d.odds}/{d.odds + missingOdds(d)}R
-          </span>
+          <span className="tag">{d.races === 0 ? "未収集" : `オッズ ${d.odds}/${d.odds + missingOdds(d)}R`}</span>
         </button>
       ))}
+      {more > 0 && (
+        <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "古い日だけにする" : `ほかの ${more} 日も出す`}
+        </button>
+      )}
     </div>
+  );
+}
+
+/** 何件送ることになるかを、押す前に出す */
+function CollectGaps({ place, days, rest }: { place: number | null; days: DayRow[]; rest: boolean }) {
+  const { status, refresh } = useShared();
+  const [error, setError] = useState<string | null>(null);
+  const count = days.reduce((sum, d) => sum + requestCount(d), 0);
+  const left = status ? Math.max(0, status.dailyLimit - status.sentToday) : count;
+  const start = () => {
+    setError(null);
+    api.collectGaps(place, days.length).then(refresh, (e) => setError(String(e)));
+  };
+  return (
+    <>
+      <button type="button" onClick={start} disabled={status?.state === "running"}>
+        {rest && "古い "}
+        {days.length} 日分をまとめて集める
+      </button>
+      <p className="muted">
+        約 {count.toLocaleString()} 件を送ります(少なくとも約 {Math.ceil((count * 2) / 60)} 分)。
+        {count > left &&
+          `今日送れるのは、あと ${left.toLocaleString()} 件です。残りは、日付が変わってから「データ収集」で再開できます。`}
+      </p>
+      <ErrorText>{error}</ErrorText>
+    </>
   );
 }
 

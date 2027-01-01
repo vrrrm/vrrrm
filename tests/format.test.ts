@@ -11,6 +11,7 @@ import {
   missingOdds,
   progressLabel,
   remaining,
+  requestCount,
   meetingName,
   oddsLabel,
   oddsRange,
@@ -114,6 +115,17 @@ test("集まり具合。結果がそろっても、オッズが欠けていれ�
   assert.equal(missingOdds({ ...day, odds: 9 }), 3);
   assert.equal(missingOdds({ ...day, finalRaceNo: null, races: 5, odds: 4 }), 1);
   assert.equal(missingOdds({ ...day, finalRaceNo: null, races: 5, odds: 6 }), 0);
+});
+
+test("集めるのに送る件数の見当を出す", () => {
+  const day = { finalRaceNo: 12, races: 12, results: 12, odds: 12 } as DayRow;
+  const none = { ...day, races: 0, results: 0, odds: 0 };
+  assert.equal(requestCount(none), 48);
+  assert.equal(requestCount({ ...none, finalRaceNo: 8 }), 32);
+  assert.equal(requestCount({ ...none, finalRaceNo: null }), 48, "最終レースが分からない");
+  assert.equal(requestCount({ ...day, odds: 9 }), 3);
+  assert.equal(requestCount({ ...none, races: 1 }), 46, "1R の情報だけで止まった日");
+  assert.equal(requestCount(day), 0);
 });
 
 test("取り込んだ結果を言葉にする", () => {

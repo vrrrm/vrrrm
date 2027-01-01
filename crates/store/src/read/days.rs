@@ -151,6 +151,17 @@ fn coming_row(c: ComingMeeting) -> ComingRow {
 const ALL_DAYS: &str = "(SELECT place_code, race_date FROM race_days
                          UNION SELECT place_code, race_date FROM races)";
 
+/// 集めた出走表に付いていた過去成績にある日。`:first` から `:end` の手前までの `race_id` を見る。
+/// 一覧にもない、集め忘れた日が見つかる
+const PAST_DAYS: &str = "SELECT race_id / 100 % 10 AS place_code,
+           printf('%04d-%02d-%02d', race_id / 10000000, race_id / 100000 % 100, race_id / 1000 % 100) AS race_date
+      FROM past_runs WHERE race_id >= :first AND race_id < :end";
+
+/// その日の、どのレースの `race_id` よりも小さい数
+fn day_start(date: Date) -> i64 {
+    (i64::from(date.year()) * 10_000 + i64::from(date.month()) * 100 + i64::from(date.day())) * 1000
+}
+
 fn day_columns() -> String {
     format!(
         "d.place_code, d.race_date, m.title, m.grade_name, m.nighter_name, rd.day_no, rd.final_race_no,
@@ -212,32 +223,54 @@ impl Store {
         Ok(DayPage { days, has_more })
     }
 
-    /// 集めた日のうち、オッズが欠けていて、まだ公式サイトから取れるはずの日。先に取れなくなる、古い日から
+    /// オッズが欠けていて、まだ公式サイトから取れるはずの日。まだ集めていない日も入る。
+    /// 先に取れなくなる、古い日から
     pub fn odds_gaps(&self, place: Option<i64>, now: DateTime) -> Result<Vec<DayRow>, StoreError> {
         let (from, before) = policy::odds_still_available(now);
         let columns = day_columns();
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {columns}
-               FROM (SELECT * FROM {ALL_DAYS} WHERE (:place IS NULL OR place_code = :place)
+               FROM (SELECT * FROM (SELECT * FROM {ALL_DAYS} UNION {PAST_DAYS})
+                      WHERE (:place IS NULL OR place_code = :place)
                         AND race_date >= :from AND race_date < :before) d {DAY_JOINS}
               ORDER BY d.race_date, d.place_code"
         ))?;
-        let params =
-            named_params! { ":place": place, ":from": from.to_string(), ":before": before.to_string() };
-        let mut days = stmt.query_map(params, day_row)?.collect::<Result<Vec<_>, _>>()?;
-        days.retain(|d| d.races > 0 && d.odds < d.final_race_no.unwrap_or(d.races));
-        Ok(days)
+        let params = named_params! {
+            ":place": place, ":from": from.to_string(), ":before": before.to_string(),
+            ":first": day_start(from), ":end": day_start(before),
+        };
+        let days = stmt.query_map(params, day_row)?.collect::<Result<Vec<_>, _>>()?;
+        let mut gaps = Vec::new();
+        for day in days {
+            let missing = if day.races > 0 {
+                day.odds < day.final_race_no.unwrap_or(day.races)
+            } else {
+                !policy::had_no_races(&self.conn, day.place, &day.date, now)?
+            };
+            if missing {
+                gaps.push(day);
+            }
+        }
+        Ok(gaps)
     }
 
+    /// 1開催日。まだ集めていなくても、開催があったと分かっていれば返す
     pub fn day(&self, place: i64, race_date: Date) -> Result<Option<DayDetail>, StoreError> {
         let date = race_date.to_string();
         let columns = day_columns();
         let day = self
             .conn
             .prepare_cached(&format!(
-                "SELECT {columns} FROM {ALL_DAYS} d {DAY_JOINS} WHERE d.place_code = ?1 AND d.race_date = ?2"
+                "SELECT {columns} FROM (SELECT * FROM {ALL_DAYS} UNION {PAST_DAYS}) d {DAY_JOINS}
+                  WHERE d.place_code = :place AND d.race_date = :date"
             ))?
-            .query_row((place, &date), day_row)
+            .query_row(
+                named_params! {
+                    ":place": place, ":date": date,
+                    ":first": day_start(race_date), ":end": day_start(race_date) + 1000,
+                },
+                day_row,
+            )
             .optional()?;
         let Some(day) = day else { return Ok(None) };
         let times = self.race_times(place, race_date, self.hold_today(race_date)?.as_ref())?;

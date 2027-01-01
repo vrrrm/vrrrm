@@ -2,11 +2,11 @@
 
 use crate::clock;
 use crate::state::{Answer, AppState};
-use crate::view::race_key;
+use crate::view::{race_key, read_date};
 use collector::{Limits, RunState};
 use jiff::civil::Date;
 use serde::Serialize;
-use store::{Job, Priority, Resource};
+use store::{DayRow, Job, Priority, Resource};
 use tauri::State;
 
 /// 期間の指定を間違えて、大量の依頼を並べないための上限
@@ -137,6 +137,14 @@ pub fn collect_range(state: State<'_, AppState>, place: u8, from: String, to: St
     state.collect(&jobs, Priority::Past)
 }
 
+/// オッズが欠けている日を、先に取れなくなる日から `days` 日分だけ集める
+#[tauri::command(async)]
+pub fn collect_gaps(state: State<'_, AppState>, place: Option<i64>, days: usize) -> Answer<()> {
+    let gaps = state.with_store(|s| s.odds_gaps(place, clock::now()))?;
+    let jobs = gaps.iter().take(days).map(day_job).collect::<Answer<Vec<_>>>()?;
+    state.collect(&jobs, Priority::Past)
+}
+
 /// 本日の開催の一覧だけを取り直す
 #[tauri::command(async)]
 pub fn fetch_today(state: State<'_, AppState>) -> Answer<()> {
@@ -202,6 +210,12 @@ fn known_place(place: u8) -> Answer<u8> {
     }
 }
 
+fn day_job(day: &DayRow) -> Answer<Job> {
+    let place =
+        u8::try_from(day.place).map_err(|_| format!("場のコードが正しくありません: {}", day.place))?;
+    Ok(Job::Day { place: known_place(place)?, date: read_date(&day.date)? })
+}
+
 fn days(place: u8, from: &str, to: &str, today: Date) -> Answer<Vec<Job>> {
     let read = |s: &str| s.parse::<Date>().map_err(|_| format!("日付が正しくありません: {s}"));
     let (from, to) = (read(from)?, read(to)?);
@@ -236,6 +250,27 @@ mod tests {
         assert_eq!(got.first(), Some(&Job::Day { place: 3, date: date(2026, 11, 29) }));
         assert_eq!(got.last(), Some(&Job::Day { place: 3, date: date(2026, 12, 1) }));
         assert_eq!(got.len(), 3);
+    }
+
+    #[test]
+    fn a_listed_day_becomes_a_job() {
+        let day = |place, date: &str| DayRow {
+            place,
+            date: date.to_owned(),
+            title: None,
+            grade_name: None,
+            nighter_name: None,
+            day_no: None,
+            final_race_no: None,
+            races: 0,
+            results: 0,
+            first_start: None,
+            odds: 0,
+        };
+        assert_eq!(day_job(&day(5, "2026-12-02")), Ok(Job::Day { place: 5, date: date(2026, 12, 2) }));
+        for (place, date) in [(7, "2026-12-02"), (-1, "2026-12-02"), (5, "2026-12-32")] {
+            assert!(day_job(&day(place, date)).is_err(), "{place} {date}");
+        }
     }
 
     #[test]

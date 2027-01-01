@@ -15,7 +15,7 @@ const PLAYERS: usize = 1000;
 /// 選手の画面に、はじめに出す戦績の数
 const HISTORY: usize = 50;
 
-fn read_date(date: &str) -> Answer<Date> {
+pub fn read_date(date: &str) -> Answer<Date> {
     date.parse().map_err(|_| format!("日付が正しくありません: {date}"))
 }
 
