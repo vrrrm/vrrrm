@@ -4,7 +4,7 @@ use jiff::ToSpan;
 use jiff::civil::{Date, DateTime, date};
 use parse::{RaceKey, Resource, fixtures};
 use serde_json::{Value, json};
-use store::{BetType, RunFilter, SearchQuery, SearchRow, Store};
+use store::{BetType, RaceLine, RunFilter, SearchQuery, SearchRow, Store};
 
 fn later() -> DateTime {
     date(2026, 12, 29).at(19, 0, 0, 0)
@@ -948,6 +948,55 @@ fn days_with_missing_odds_are_listed_from_the_oldest() {
     // 約1か月たつと、もう取れない
     assert_eq!(list(None, date(2027, 1, 24).at(9, 0, 0, 0)), all);
     assert_eq!(list(None, date(2027, 1, 25).at(9, 0, 0, 0)), all[1..]);
+}
+
+#[test]
+fn a_day_lists_every_race_in_one_line() {
+    let mut s = store();
+    // 2R は1着が同着で、払戻も2通り。3R は上位だけの途中の結果、4R は出走表だけ
+    let mut tie = fixtures::result(&key(3, 26, 2));
+    tie["raceResult"][1]["order"] = json!(1);
+    fixtures::add_accident(&mut tie, 7);
+    tie["refundInfo"]["tns"]["list"] =
+        json!([{"carNo": 4, "refund": 200, "pop": 3}, {"carNo": 5, "refund": 150, "pop": 1}]);
+    tie["refundInfo"]["rt3"]["list"] = json!([
+        {"1thCarNo": 4, "2thCarNo": 5, "3thCarNo": 7, "refund": 1590, "pop": 6},
+        {"1thCarNo": 5, "2thCarNo": 4, "3thCarNo": 7, "refund": 98760, "pop": 200}]);
+    s.ingest(&Resource::Result(key(3, 26, 2)), &tie, later()).unwrap();
+    let mut partial = fixtures::result(&key(3, 26, 3));
+    fixtures::make_partial(&mut partial);
+    s.ingest(&Resource::Result(key(3, 26, 3)), &partial, day(26).at(12, 0, 0, 0)).unwrap();
+    s.ingest(&Resource::Info(key(3, 26, 4)), &fixtures::info(&key(3, 26, 4)), later()).unwrap();
+    s.set_memo(&key(3, 26, 2), "同着", later()).unwrap();
+
+    let races = s.day(3, day(26)).unwrap().unwrap().races;
+    let top =
+        |r: &RaceLine| r.top.iter().map(|t| (t.finish_order, t.car_no, t.popularity)).collect::<Vec<_>>();
+    let paid = |r: &RaceLine| {
+        let pay =
+            |p: &store::PayoutRow| (p.bet_type.clone(), p.combo.clone().unwrap(), p.refund_yen.unwrap());
+        r.payouts.iter().map(pay).collect::<Vec<_>>()
+    };
+    let rt3 = |combo: &str, yen: i64| ("rt3".to_owned(), combo.to_owned(), yen);
+    assert_eq!(races.iter().map(|r| r.race_no).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    let first = &races[0];
+    assert_eq!((first.place, first.date.as_str()), (3, "2026-12-26"));
+    assert_eq!((first.race_name.as_deref(), first.start_time.as_deref()), (Some("架空特別"), Some("10:56")));
+    assert_eq!((first.has_result, first.partial, first.has_memo), (true, false, false));
+    assert_eq!(top(first), [(1, 4, Some(3)), (2, 5, None), (3, 7, None)]);
+    assert_eq!(
+        (first.top[0].player_code.as_str(), first.top[0].player_name.as_str()),
+        ("0004", "架空　四郎")
+    );
+    assert_eq!(paid(first), [rt3("4-5-7", 1590)], "3連単だけ");
+    // 着の番号は、応答のまま
+    assert_eq!(top(&races[1]), [(1, 4, Some(3)), (1, 5, Some(1)), (3, 7, None)]);
+    assert_eq!(paid(&races[1]), [rt3("4-5-7", 1590), rt3("5-4-7", 98760)]);
+    assert!(races[1].has_memo);
+    assert_eq!((races[2].has_result, races[2].partial, races[2].top.len()), (true, true, 3));
+    let coming = &races[3];
+    assert_eq!((coming.has_result, coming.partial), (false, false));
+    assert_eq!((coming.top.len(), coming.payouts.len()), (0, 0));
 }
 
 #[test]

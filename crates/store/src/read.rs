@@ -2,6 +2,7 @@
 
 mod compare;
 mod days;
+mod line;
 mod memo;
 mod player;
 mod race;
@@ -9,7 +10,8 @@ mod search;
 mod times;
 
 pub use compare::{Compared, Comparison};
-pub use days::{ComingRow, DayDetail, DayKey, DayPage, DayRow, FavoriteRun, LiveMeeting, RaceTab, TodayView};
+pub use days::{ComingRow, DayDetail, DayKey, DayPage, DayRow, FavoriteRun, LiveMeeting, TodayView};
+pub use line::{RaceLine, TopRider};
 pub use memo::{MemoPage, PlayerMemoRow, RaceMemoRow};
 pub use player::{
     History, HistoryRow, PaceStats, PlayerDetail, PlayerPage, PlayerRow, PlayerStats, Profile, RunFilter,

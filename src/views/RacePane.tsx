@@ -7,6 +7,7 @@ import {
   comboLabel,
   finishLabel,
   oddsRange,
+  payoutLabel,
   placeName,
   seconds,
   timeLabel,
@@ -343,11 +344,9 @@ function Payouts({ rows }: { rows: RaceDetail["payouts"] }) {
           <tr key={i}>
             <td>
               {rows[i - 1]?.betType !== p.betType && betName(p.betType)}
-              {/* 特払いや返還など、ふだんと違うときだけ出す */}
-              {p.typeName && p.typeName !== "通常" && ` (${p.typeName})`}
             </td>
             <td>{p.combo ? comboLabel(p.betType, p.combo.split("-")) : "-"}</td>
-            <td className="num">{p.refundYen !== null ? `${p.refundYen.toLocaleString()}円` : "-"}</td>
+            <td className="num">{payoutLabel(p)}</td>
             <td className="num">{p.popularity ?? "-"}</td>
             <td className="num">{p.votes?.toLocaleString() ?? "-"}</td>
           </tr>

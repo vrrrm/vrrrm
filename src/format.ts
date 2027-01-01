@@ -1,4 +1,4 @@
-import type { DayRow, Imported } from "./api";
+import type { DayRow, Imported, PayoutRow } from "./api";
 
 export const PLACES: readonly (readonly [number, string])[] = [
   [2, "川口"],
@@ -134,6 +134,12 @@ export function progressLabel(d: DayRow): string {
   if (d.races === 0) return "未収集";
   if (!hasAllResults(d)) return `結果 ${d.results}/${d.finalRaceNo ?? "?"}R`;
   return missingOdds(d) > 0 ? `オッズ ${d.odds}/${d.finalRaceNo}R` : `${d.results}R`;
+}
+
+/** 払戻の額。特払いや返還など、ふだんと違うときは、その名前も出す */
+export function payoutLabel({ refundYen, typeName }: Pick<PayoutRow, "refundYen" | "typeName">): string {
+  const yen = refundYen !== null ? `${refundYen.toLocaleString()}円` : "-";
+  return typeName && typeName !== "通常" ? `${yen} (${typeName})` : yen;
 }
 
 /** 着順の欄。着がなければ、事故や欠車の名前 */

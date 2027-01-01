@@ -1,4 +1,5 @@
 use super::cut;
+use super::line::RaceLine;
 use super::times::{NextRace, moment, next_race};
 use crate::policy::{self, PARTIAL_RESULT};
 use crate::{Store, StoreError};
@@ -6,7 +7,7 @@ use jiff::{
     ToSpan,
     civil::{Date, DateTime},
 };
-use parse::ComingMeeting;
+use parse::{BetType, ComingMeeting};
 use rusqlite::{OptionalExtension, Row, named_params};
 use serde::Serialize;
 use serde_json::Value;
@@ -51,20 +52,10 @@ pub struct DayPage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
 #[serde(rename_all = "camelCase")]
-pub struct RaceTab {
-    pub race_no: i64,
-    pub race_name: Option<String>,
-    pub start_time: Option<String>,
-    pub has_result: bool,
-    pub has_memo: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
-#[serde(rename_all = "camelCase")]
 pub struct DayDetail {
     pub day: DayRow,
-    pub races: Vec<RaceTab>,
+    /// 番号の順。払戻は3連単だけ
+    pub races: Vec<RaceLine>,
     /// 日付順で前と後の開催日(ほかの場も含む)
     pub prev: Option<DayKey>,
     pub next: Option<DayKey>,
@@ -274,25 +265,17 @@ impl Store {
             .optional()?;
         let Some(day) = day else { return Ok(None) };
         let times = self.race_times(place, race_date, self.hold_today(race_date)?.as_ref())?;
-        let races = self
+        let ids = self
             .conn
             .prepare_cached(
-                "SELECT race_no, race_name,
-                        EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id),
-                        EXISTS (SELECT 1 FROM user_race_memos m WHERE m.race_id = r.race_id)
-                   FROM races r WHERE place_code = ?1 AND race_date = ?2 ORDER BY race_no",
+                "SELECT race_id FROM races WHERE place_code = ?1 AND race_date = ?2 ORDER BY race_no",
             )?
-            .query_map((place, &date), |r| {
-                let race_no = r.get(0)?;
-                Ok(RaceTab {
-                    race_no,
-                    race_name: r.get(1)?,
-                    start_time: times.iter().find(|t| t.race_no == race_no).and_then(|t| t.start.clone()),
-                    has_result: r.get(2)?,
-                    has_memo: r.get(3)?,
-                })
-            })?
-            .collect::<Result<_, _>>()?;
+            .query_map((place, &date), |r| r.get(0))?
+            .collect::<Result<Vec<i64>, _>>()?;
+        let mut races = self.race_lines(&ids, Some(BetType::Trifecta.code()), None)?;
+        for race in &mut races {
+            race.start_time = times.iter().find(|t| t.race_no == race.race_no).and_then(|t| t.start.clone());
+        }
         let neighbour = |compare: &str, order: &str| {
             self.conn
                 .prepare_cached(&format!(

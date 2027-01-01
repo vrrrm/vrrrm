@@ -15,6 +15,7 @@ import {
   meetingName,
   oddsLabel,
   oddsRange,
+  payoutLabel,
   personName,
   placeName,
   rate,
@@ -135,6 +136,12 @@ test("取り込んだ結果を言葉にする", () => {
     importLabel({ memosAdded: 2, memosUpdated: 1, memosKept: 3, favoritesAdded: 0, favoritesKept: 4 }),
     "取り込みました。メモ: 2 件を追加、1 件を新しい内容に更新、3 件はそのまま / お気に入り: 4 人はそのまま",
   );
+});
+
+test("払戻は、ふだんと違うときだけ種類も出す", () => {
+  assert.equal(payoutLabel({ refundYen: 12340, typeName: "通常" }), "12,340円");
+  assert.equal(payoutLabel({ refundYen: 70, typeName: "特払い" }), "70円 (特払い)");
+  assert.equal(payoutLabel({ refundYen: null, typeName: null }), "-");
 });
 
 test("割合", () => {

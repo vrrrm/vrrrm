@@ -3,6 +3,7 @@ import { api, type DayDetail, type DayRow, type RaceRef } from "../api";
 import { ErrorText, FetchButton } from "../components";
 import { dayLabel, hasAllResults, meetingName, missingOdds, PLACES, placeName, progressLabel, requestCount } from "../format";
 import { useArrows, useQuery, useShared } from "../hooks";
+import RaceLines from "../RaceLines";
 import RacePane from "./RacePane";
 
 const PAGE = 100;
@@ -172,10 +173,11 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
   const { revision } = useShared();
   const [bet, setBet] = useState("tns");
   const { data, error } = useQuery(`${race.place}/${race.date}`, () => api.day(race.place, race.date), { revision });
-  const raceNo = race.raceNo ?? data?.races[0]?.raceNo;
+  const { raceNo } = race;
   const at = data?.races.findIndex((r) => r.raceNo === raceNo) ?? -1;
   const before = data?.races[at - 1]?.raceNo;
-  const after = at < 0 ? undefined : data?.races[at + 1]?.raceNo;
+  // 一覧の次は、最初のレース
+  const after = raceNo !== undefined && at < 0 ? undefined : data?.races[at + 1]?.raceNo;
   const open = (to: number | undefined) => to !== undefined && onSelect({ place: race.place, date: race.date, raceNo: to });
   useArrows(() => open(before), () => open(after));
   const move = (to: DayDetail["prev"], label: string) => (
@@ -206,6 +208,16 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
         <button type="button" disabled={before === undefined} title="← キーでも移れます" onClick={() => open(before)}>
           ← 前のレース
         </button>
+        {!!data?.races.length && (
+          <button
+            type="button"
+            aria-current={raceNo === undefined || undefined}
+            title="この日の結果を1つの表で見る"
+            onClick={() => onSelect({ place: race.place, date: race.date })}
+          >
+            一覧
+          </button>
+        )}
         {data?.races.map((r) => (
           <button
             key={r.raceNo}
@@ -222,6 +234,7 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
           次のレース →
         </button>
       </div>
+      {!!data?.races.length && raceNo === undefined && <RaceLines rows={data.races} onOpen={onSelect} />}
       {data && raceNo !== undefined && (
         <RacePane place={race.place} date={race.date} raceNo={raceNo} tab={bet} onTab={setBet} />
       )}

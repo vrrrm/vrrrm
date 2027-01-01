@@ -22,7 +22,7 @@ import type {
 export type * from "./generated/app";
 export type * from "./generated/store";
 
-/** 1レース。`raceNo` がなければ、その日の最初のレース */
+/** 1レース。`raceNo` がなければ、その日の一覧 */
 export interface RaceRef {
   place: number;
   date: string;

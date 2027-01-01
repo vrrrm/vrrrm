@@ -140,6 +140,46 @@ test("お気に入りの選手が乗るレースと、これからの開催が�
   assert.equal(coming.length, tomorrow.length + next.length);
 });
 
+test("1日の結果の表は、保存した応答と同じで、行を押すとそのレースが開く", async () => {
+  await app.click("button.tab", "開催・レース");
+  await app.click("aside button.item", "3日目");
+  await app.until(".chips button[aria-current]", "一覧");
+  const expected = [];
+  for (let no = 1; no <= 12; no += 1) {
+    const { raceResult, refundInfo } = readRaw(demo.db, `result/3/${day}/${no}`);
+    const info = readRaw(demo.db, `info/3/${day}/${no}`);
+    const top = [1, 2, 3].map((order) =>
+      raceResult.filter((r: any) => r.order === order).map((r: any) => `${r.carNo} ${name(r.playerName)}`).join("\n"),
+    );
+    const [trifecta] = refundInfo.rt3.list;
+    expected.push([
+      `${no}R`,
+      info.raceStartTime,
+      info.raceName,
+      ...top,
+      String(refundInfo.tns.list[0].pop),
+      `${trifecta.refund.toLocaleString()}円 ${trifecta.pop}番人気`,
+    ]);
+  }
+  assert.deepEqual((await app.cells("table.lines")).map((r) => r.map(name)), expected.map((r) => r.map(name)));
+  assert.equal(await app.count("table.lines .memo-mark"), 2);
+
+  // 選手の名前は選手の画面を、行のほかの場所はレースを開く
+  await app.click("table.lines tr:nth-child(3) td:nth-child(3)");
+  await app.until("h3", "3R ");
+  assert.equal(await app.count("table.lines"), 0);
+  await app.click(".chips button", "一覧");
+  await app.click("table.lines tr:nth-child(4) td:nth-child(4) button.link");
+  await app.until("button.tab[aria-current]", "選手");
+  await app.click("button.tab", "開催・レース");
+  // 一覧の次は 1R。1R より前へは戻らない
+  await app.until("table.lines tbody tr");
+  await app.until(".races button:disabled", "前のレース");
+  await app.press("ArrowRight");
+  await app.until("h3", "1R ");
+  await app.click("button.tab", "本日の開催");
+});
+
 test("結果と出走表は、保存した応答と同じ", async () => {
   await openRace(12);
   await app.until("table.results");

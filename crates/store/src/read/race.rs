@@ -311,7 +311,7 @@ impl Store {
         detail.versus = self.versus(race)?;
         detail.results = self.results(race)?;
         detail.laps = self.laps(race)?;
-        detail.payouts = self.payouts(race)?;
+        detail.payouts = self.payouts(race.id(), None, None)?;
         detail.odds = self.odds(race)?;
         if let Some(time) = self.race_time(race)? {
             (detail.start_time, detail.vote_close_time) = (time.start, time.close);
@@ -447,13 +447,20 @@ impl Store {
         Ok(lines)
     }
 
-    fn payouts(&self, race: &RaceKey) -> Result<Vec<PayoutRow>, StoreError> {
+    /// 払戻。`bet` の賭式の、`min` 円以上のものだけ。どちらもなければすべて
+    pub(super) fn payouts(
+        &self,
+        race_id: i64,
+        bet: Option<&str>,
+        min: Option<i64>,
+    ) -> Result<Vec<PayoutRow>, StoreError> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT bet_type, combo, finish_order, refund_yen, popularity, votes, type_name
-               FROM payouts WHERE race_id = ?1 ORDER BY bet_type, seq",
+               FROM payouts WHERE race_id = ?1 AND (?2 IS NULL OR bet_type = ?2) AND (?3 IS NULL OR refund_yen >= ?3)
+              ORDER BY bet_type, seq",
         )?;
         let mut rows = stmt
-            .query_map([race.id()], |r| {
+            .query_map((race_id, bet, min), |r| {
                 Ok(PayoutRow {
                     bet_type: r.get(0)?,
                     combo: r.get(1)?,

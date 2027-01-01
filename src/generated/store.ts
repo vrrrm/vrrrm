@@ -62,7 +62,11 @@ ahead: [number, number], tied: number,
  */
 handicaps: Array<number>, };
 
-export type DayDetail = { day: DayRow, races: Array<RaceTab>, 
+export type DayDetail = { day: DayRow, 
+/**
+ * 番号の順。払戻は3連単だけ
+ */
+races: Array<RaceLine>, 
 /**
  * 日付順で前と後の開催日(ほかの場も含む)
  */
@@ -325,13 +329,25 @@ laps: Array<LapLine>, payouts: Array<PayoutRow>, odds: OddsView | null,
  */
 oddsHistory: OddsHistory, memo: string | null, };
 
+export type RaceLine = { place: number, date: string, raceNo: number, raceName: string | null, startTime: string | null, hasResult: boolean, 
+/**
+ * 結果がまだ途中か
+ */
+partial: boolean, 
+/**
+ * 3着まで。同着があるので、3台とは限らない
+ */
+top: Array<TopRider>, 
+/**
+ * 頼まれた賭式と額に合う払戻だけ
+ */
+payouts: Array<PayoutRow>, hasMemo: boolean, };
+
 export type RaceMemoRow = { place: number, date: string, raceNo: number, raceName: string | null, memo: string, updatedAt: string, 
 /**
  * 画面で開けるか。別の PC から取り込んだメモは、レースがまだ手元にないことがある
  */
 collected: boolean, };
-
-export type RaceTab = { raceNo: number, raceName: string | null, startTime: string | null, hasResult: boolean, hasMemo: boolean, };
 
 export type ResultView = { 
 /**
@@ -426,6 +442,12 @@ tomorrow: Array<ComingRow>,
  * 明後日より後に始まる、各場の次の開催
  */
 next: Array<ComingRow>, };
+
+export type TopRider = { finishOrder: number, carNo: number, playerCode: string, playerName: string, 
+/**
+ * 単勝の人気。払戻にあるので、勝った車だけ
+ */
+popularity: number | null, };
 
 /**
  * 発走したときの走路状態ごとの集計
