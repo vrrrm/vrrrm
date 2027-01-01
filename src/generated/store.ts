@@ -122,7 +122,11 @@ good: FormShare | null, wet: FormShare | null, yearWins: number | null, yearFina
  */
 wins: number | null, places: [number, number, number] | null, rate1: number | null, rate2: number | null, rate3: number | null, };
 
-export type EntryRow = { carNo: number, playerCode: string, playerName: string, age: number | null, rank: string | null, handicapM: number | null, bikeClass: number | null, bikeName: string | null, graduation: string | null, homePlace: number | null, trialMs: number | null, absent: boolean, form: EntryForm | null, };
+export type EntryRow = { carNo: number, playerCode: string, playerName: string, age: number | null, rank: string | null, handicapM: number | null, bikeClass: number | null, bikeName: string | null, graduation: string | null, homePlace: number | null, trialMs: number | null, absent: boolean, form: EntryForm | null, 
+/**
+ * この開催の、このレースより前の走。古い順
+ */
+meeting: Array<MeetingRun>, };
 
 /**
  * お気に入りの選手の1走。出走表を集めてある分だけ
@@ -185,6 +189,8 @@ next: NextRace | null,
  * 最終レースの発走時刻を過ぎた
  */
 finished: boolean, liveStartTime: string | null, liveEndTime: string | null, };
+
+export type MeetingRun = { date: string, raceNo: number, finishOrder: number | null, accidentName: string | null, };
 
 export type MemoPage = { 
 /**

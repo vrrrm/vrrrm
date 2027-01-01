@@ -38,6 +38,18 @@ pub struct EntryRow {
     pub trial_ms: Option<i64>,
     pub absent: bool,
     pub form: Option<EntryForm>,
+    /// この開催の、このレースより前の走。古い順
+    pub meeting: Vec<MeetingRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingRun {
+    pub date: String,
+    pub race_no: i64,
+    pub finish_order: Option<i64>,
+    pub accident_name: Option<String>,
 }
 
 /// 2連対率と、その元になった数
@@ -343,6 +355,7 @@ impl Store {
                 trial_ms: r.get(10)?,
                 absent: r.get(11)?,
                 form: None,
+                meeting: Vec::new(),
             })
         })?;
         let mut entries: Vec<EntryRow> = rows.collect::<Result<_, _>>()?;
@@ -351,7 +364,47 @@ impl Store {
                 entry.form = Some(form.into());
             }
         }
+        for (car_no, run) in self.meeting_runs(race)? {
+            if let Some(entry) = entries.iter_mut().find(|e| e.car_no == car_no) {
+                entry.meeting.push(run);
+            }
+        }
         Ok(entries)
+    }
+
+    /// 出走する選手の、この開催での走。開催の初日が分からなければ空
+    fn meeting_runs(&self, race: &RaceKey) -> Result<Vec<(i64, MeetingRun)>, StoreError> {
+        let start: Option<String> = self
+            .conn
+            .prepare_cached(
+                "SELECT m.period_start FROM race_days d JOIN meetings m USING (meeting_id)
+                  WHERE d.place_code = ?1 AND d.race_date = ?2",
+            )?
+            .query_row((race.place, race.date.to_string()), |r| r.get(0))
+            .optional()?;
+        let Some(start) = start.and_then(|s| s.parse().ok()) else { return Ok(Vec::new()) };
+        let first = RaceKey { date: start, race_no: 1, ..*race };
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT e.car_no, r.race_id, r.finish_order, r.accident_name
+               FROM entries e JOIN player_runs r USING (player_code)
+              WHERE e.race_id = ?1 AND r.race_id >= ?2 AND r.race_id < ?1 AND r.race_id / 100 % 10 = ?3
+              ORDER BY e.car_no, r.race_id",
+        )?;
+        let mut rows = stmt.query((race.id(), first.id(), race.place))?;
+        let mut runs = Vec::new();
+        while let Some(r) = rows.next()? {
+            let key = RaceKey::from_id(r.get(1)?)?;
+            runs.push((
+                r.get(0)?,
+                MeetingRun {
+                    date: key.date.to_string(),
+                    race_no: key.race_no.into(),
+                    finish_order: r.get(2)?,
+                    accident_name: r.get(3)?,
+                },
+            ));
+        }
+        Ok(runs)
     }
 
     /// 出走する選手どうしの、このレースより前の先着の回数。2人とも完走したレースだけを数える。

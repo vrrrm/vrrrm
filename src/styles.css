@@ -524,6 +524,13 @@ tr.top3 td:first-child {
   color: var(--accent);
 }
 
+/* 日ごとにそろえて並べる着順 */
+.slot {
+  display: inline-block;
+  min-width: 2.4em;
+  text-align: center;
+}
+
 tr.absent {
   color: var(--muted);
 }

@@ -1091,6 +1091,48 @@ fn days_never_collected_are_found_in_past_runs() {
 }
 
 #[test]
+fn entries_carry_the_finishes_of_this_meeting() {
+    let mut s = store();
+    let run = |day: &str, place: i64, race_no: i64, order: &str, accident: Value| json!({"raceDate": day, "placeCode": place, "raceNo": race_no, "order": order, "accidentName": accident, "raceTime": "3.500"});
+    let race = key(3, 26, 2);
+    let mut body = fixtures::program(&race);
+    body["latest5WetTrackList"] = json!({});
+    body["latest3List"] = json!({
+        // 開催は 12/24 から。その前の日と、ほかの場と、このレースより後は入れない
+        "0001": [
+            run("2026-12-26", 3, 3, "2", Value::Null), run("2026-12-25", 3, 9, "9", json!("落車")),
+            run("2026-12-24", 3, 12, "1", Value::Null), run("2026-12-24", 3, 2, "5", Value::Null),
+            run("2026-12-24", 6, 1, "3", Value::Null), run("2026-12-23", 3, 1, "7", Value::Null)],
+        "0002": [],
+    });
+    s.ingest(&Resource::Program(race), &body, later()).unwrap();
+    let meeting = |s: &Store, race: &RaceKey, car: i64| {
+        let entries = s.race(race).unwrap().unwrap().entries;
+        let entry = entries.into_iter().find(|e| e.car_no == car).unwrap();
+        let of = |r: store::MeetingRun| (r.date[5..].to_owned(), r.race_no, r.finish_order, r.accident_name);
+        entry.meeting.into_iter().map(of).collect::<Vec<_>>()
+    };
+    let ran = |day: &str, race_no: i64, order: i64| (day.to_owned(), race_no, Some(order), None);
+    let fell = ("12-25".to_owned(), 9, None, Some("落車".to_owned()));
+    // 12/25 の 3R は、1R の出走表の過去成績から。12/26 の 1R は、集めた結果から
+    assert_eq!(
+        meeting(&s, &race, 1),
+        [ran("12-24", 2, 5), ran("12-24", 12, 1), ran("12-25", 3, 4), fell, ran("12-26", 1, 8)]
+    );
+    assert_eq!(meeting(&s, &race, 2), [ran("12-25", 3, 4), ran("12-26", 1, 7)]);
+    assert_eq!(meeting(&s, &key(3, 26, 1), 2), [ran("12-25", 3, 4)], "自分と後のレースは入れない");
+
+    // 初日なら空。開催の初日が分からないときも空
+    let first = key(3, 24, 3);
+    s.ingest(&Resource::Program(first), &fixtures::program(&first), later()).unwrap();
+    assert_eq!(meeting(&s, &first, 1), [ran("12-24", 2, 5)], "同じ日の前のレース");
+    assert_eq!(meeting(&s, &first, 2), []);
+    let unknown = key(6, 26, 1);
+    s.ingest(&Resource::Program(unknown), &fixtures::program(&unknown), later()).unwrap();
+    assert_eq!(meeting(&s, &unknown, 1), []);
+}
+
+#[test]
 fn entries_carry_the_form_of_that_day() {
     let mut s = store();
     let race = key(3, 26, 1);

@@ -201,6 +201,27 @@ test("結果と出走表は、保存した応答と同じ", async () => {
   assert.ok(!text.includes("場の天候"), text);
 });
 
+test("今節の着順は、保存した応答から集めた着順と同じ", async () => {
+  await openRace(12);
+  const { periodStartDate: start } = readRaw(demo.db, `info/3/${day}/12`);
+  const dates = [2, 1].map((ago) => new Date(Date.parse(day) - ago * 86_400_000).toISOString().slice(0, 10));
+  assert.equal(dates[0], start);
+  const expected = readRaw(demo.db, `program/3/${day}/12`).playerList.map(({ playerCode }: any) => {
+    const runs = [...runsOf(playerCode).values()];
+    return dates.map((date) => runs.find((r) => r.place === 3 && r.date === date)?.order ?? "?");
+  });
+  assert.ok(expected.flat().filter((order: unknown) => order !== "?").length > 8);
+  const shown = (await app.cells("table.entries")).map((r) => r.at(-1)!.split(/\s+/));
+  const known = (rows: unknown[][]) => rows.map((row, i) => row.map((v, j) => (expected[i][j] === "?" ? "?" : String(v))));
+  assert.deepEqual(known(shown), known(expected));
+  // 初日のレースには出さない
+  await app.click("button.tab", "本日の開催");
+  await app.click("article.card button", "レースを見る");
+  await app.until("p", "結果はまだありません。");
+  assert.equal(await app.count("table.entries th", "今節"), 0);
+  await openRace(12);
+});
+
 test("近況は、出走表の応答と同じ", async () => {
   const body = readRaw(demo.db, `program/3/${day}/12`);
   const expected = body.playerList.map((p: any) => {

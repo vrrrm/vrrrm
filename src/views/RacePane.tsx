@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { AlertErrors, Deadline, useAlerts } from "../alerts";
 import { api, type OddsHistory, type OddsView, type RaceDetail, type Weather } from "../api";
 import { Car, ErrorText, FetchButton, PlayerLink } from "../components";
 import {
   betName,
   comboLabel,
+  dayLabel,
   finishLabel,
   oddsRange,
   payoutLabel,
@@ -283,6 +284,7 @@ function Results({ rows }: { rows: RaceDetail["results"] }) {
 }
 
 function Entries({ rows }: { rows: RaceDetail["entries"] }) {
+  const days = [...new Set(rows.flatMap((e) => e.meeting.map((run) => run.date)))].sort();
   return (
     <table className="entries">
       <thead>
@@ -297,6 +299,11 @@ function Entries({ rows }: { rows: RaceDetail["entries"] }) {
           <th className="num">期</th>
           <th>所属</th>
           <th className="num">試走</th>
+          {days.length > 0 && (
+            <th title="この開催の、このレースより前の着順。1日ごとに、古い日から並べています">
+              今節 <small>{dayLabel(days[0]!)}から</small>
+            </th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -320,10 +327,30 @@ function Entries({ rows }: { rows: RaceDetail["entries"] }) {
             <td className="num">{e.graduation}</td>
             <td>{placeName(e.homePlace)}</td>
             <td className="num">{seconds(e.trialMs, 2)}</td>
+            {days.length > 0 && (
+              <td>
+                {/* 写したときに着順がつながらないよう、間に空白を入れる */}
+                {days.map((day) => (
+                  <Fragment key={day}>
+                    <MeetingDay runs={e.meeting.filter((run) => run.date === day)} />{" "}
+                  </Fragment>
+                ))}
+              </td>
+            )}
           </tr>
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** 1日分の着順。走っていない日も、場所を空けておく */
+function MeetingDay({ runs }: { runs: RaceDetail["entries"][number]["meeting"] }) {
+  const label = (run: (typeof runs)[number]) => finishLabel(run.finishOrder, run.accidentName);
+  return (
+    <span className="slot" title={runs.map((run) => `${dayLabel(run.date)} ${run.raceNo}R`).join("、") || undefined}>
+      {runs.map(label).join("・") || "-"}
+    </span>
   );
 }
 

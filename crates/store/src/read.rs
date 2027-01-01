@@ -18,8 +18,8 @@ pub use player::{
     StatGroup, TrackStats,
 };
 pub use race::{
-    EntryRow, LapLine, OddsHistory, OddsLine, OddsPoint, OddsRow, OddsView, PayoutRow, RaceDetail,
-    ResultView, Sales, Weather,
+    EntryRow, LapLine, MeetingRun, OddsHistory, OddsLine, OddsPoint, OddsRow, OddsView, PayoutRow,
+    RaceDetail, ResultView, Sales, Weather,
 };
 pub use search::{RacePage, SearchChoices, SearchPage, SearchQuery, SearchRow};
 pub use times::NextRace;
