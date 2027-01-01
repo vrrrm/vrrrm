@@ -811,6 +811,45 @@ fn search_narrows_by_each_condition() {
 }
 
 #[test]
+fn search_can_show_one_line_per_race() {
+    let mut s = store();
+    let other = key(2, 25, 5);
+    let mut result = fixtures::result(&other);
+    result["refundInfo"]["rt3"]["list"][0]["refund"] = json!(98760);
+    result["refundInfo"]["rf3"]["list"][0]["refund"] = json!(10000);
+    s.ingest(&Resource::Result(other), &result, later()).unwrap();
+    let q = SearchQuery::default;
+    let found = |q: SearchQuery| {
+        let page = s.search_races(&q).unwrap();
+        assert!(!page.has_more);
+        let paid = |r: &RaceLine| {
+            let pay = |p: &store::PayoutRow| (p.bet_type.clone(), p.refund_yen.unwrap());
+            r.payouts.iter().map(pay).collect::<Vec<_>>()
+        };
+        page.rows.iter().map(|r| (r.place, r.race_no, paid(r))).collect::<Vec<_>>()
+    };
+    let pay = |bet: &str, yen: i64| (bet.to_owned(), yen);
+    let both = vec![(3, 1, vec![pay("rt3", 1590)]), (2, 5, vec![pay("rt3", 98760)])];
+    assert_eq!(found(q()), both, "条件がなければ3連単");
+    // 8人とも当てはまっても、1行だけ
+    assert_eq!(found(SearchQuery { order_max: Some(8), ..q() }), both);
+    assert_eq!(found(SearchQuery { car_no: Some(9), ..q() }), []);
+    assert_eq!(found(SearchQuery { place: Some(2), ..q() }), both[1..]);
+    // 払戻で探したら、その額に届いた払戻をすべて。賭式の順
+    let high = SearchQuery { min_refund: Some(10000), bet_type: Some(String::new()), ..q() };
+    assert_eq!(found(high.clone()), [(2, 5, vec![pay("rt3", 98760), pay("rf3", 10000)])]);
+    assert_eq!(
+        found(SearchQuery { bet_type: Some("rf3".into()), ..high.clone() }),
+        [(2, 5, vec![pay("rf3", 10000)])]
+    );
+    assert_eq!(found(SearchQuery { min_refund: Some(10001), bet_type: Some("rf3".into()), ..q() }), []);
+    let win = found(SearchQuery { bet_type: Some("tns".into()), ..q() });
+    assert_eq!(win, [(3, 1, vec![pay("tns", 400)]), (2, 5, vec![pay("tns", 400)])]);
+    let first = &s.search_races(&q()).unwrap().rows[0];
+    assert_eq!(first, &s.day(3, day(26)).unwrap().unwrap().races[0], "1日の表と同じ中身");
+}
+
+#[test]
 fn search_narrows_by_what_the_race_and_the_notes_say() {
     let mut s = store();
     let other = key(2, 25, 5);

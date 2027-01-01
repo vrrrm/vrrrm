@@ -12,6 +12,7 @@ import type {
   PlayerDetail,
   PlayerPage,
   RaceDetail,
+  RacePage,
   RunFilter,
   SearchChoices,
   SearchPage,
@@ -48,6 +49,8 @@ export const api = {
     invoke<Comparison | null>("compare", { codes, filter }),
   searchChoices: () => invoke<SearchChoices>("search_choices"),
   search: (query: SearchQuery) => invoke<SearchPage>("search", { query }),
+  /** 同じ条件に合う走のあるレースを、1レース1行で返す */
+  searchRaces: (query: SearchQuery) => invoke<RacePage>("search_races", { query }),
   /** 普段のブラウザで、公式サイトの結果のページを開く。アプリからは何も送らない */
   openResultPage: (place: number, date: string, raceNo: number) =>
     invoke<void>("open_result_page", { place, date, raceNo }),

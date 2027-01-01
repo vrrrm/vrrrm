@@ -5,7 +5,7 @@ use crate::state::{Answer, AppState, site};
 use jiff::civil::Date;
 use store::{
     BetType, Comparison, DayDetail, DayPage, DayRow, MemoPage, OddsHistory, PlayerDetail, PlayerPage,
-    RaceDetail, RaceKey, RunFilter, SearchChoices, SearchPage, SearchQuery, TodayView,
+    RaceDetail, RaceKey, RacePage, RunFilter, SearchChoices, SearchPage, SearchQuery, TodayView,
 };
 use tauri::State;
 
@@ -144,4 +144,10 @@ pub fn search_choices(state: State<'_, AppState>) -> Answer<SearchChoices> {
 #[tauri::command(async)]
 pub fn search(state: State<'_, AppState>, query: SearchQuery) -> Answer<SearchPage> {
     state.with_store(|s| s.search(&query))
+}
+
+/// 同じ条件で、レースごとに
+#[tauri::command(async)]
+pub fn search_races(state: State<'_, AppState>, query: SearchQuery) -> Answer<RacePage> {
+    state.with_store(|s| s.search_races(&query))
 }

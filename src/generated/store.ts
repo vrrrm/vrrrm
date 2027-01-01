@@ -349,6 +349,11 @@ export type RaceMemoRow = { place: number, date: string, raceNo: number, raceNam
  */
 collected: boolean, };
 
+/**
+ * 条件に合う走のあるレース
+ */
+export type RacePage = { rows: Array<RaceLine>, hasMore: boolean, };
+
 export type ResultView = { 
 /**
  * 事故・失格・欠車は `None`

@@ -106,7 +106,7 @@ function OddsGaps({ place, race, onSelect }: { place: number | null; race: RaceR
     <div className="gaps">
       <h3 className="date">オッズが足りない日 {data.length} 日(古い順)</h3>
       <p className="muted">
-        オッズは、開催から約1か月で公式サイトから取れなくなります。未収集の日は、開催の一覧と、集めた出走表の過去成績から見つけたものです。
+        約1か月で、公式サイトから取れなくなります。未収集の日は、集めた出走表の過去成績などから見つけたものです。
       </p>
       <CollectGaps place={place} days={data.slice(0, BULK)} rest={data.length > BULK} />
       {(all ? data : data.slice(0, GAPS)).map((d) => (

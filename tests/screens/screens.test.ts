@@ -575,8 +575,10 @@ test("検索の条件ごとの件数は、保存した応答から数えた数�
   const favorites = (await invoke("players", { query: "", favorites: true })).players.map((p: any) => p.code);
   const memos = (await invoke("memos", { words: "" })).races.map((m: any) => `${m.place}/${m.date}/${m.raceNo}`);
   type Race = (typeof results)[number];
-  const count = (test: (race: Race) => boolean, row: (row: any) => boolean = () => true) =>
-    results.filter(test).reduce((sum, r) => sum + r.rows.filter(row).length, 0);
+  const count = (test: (race: Race) => boolean, row: (row: any) => boolean = () => true) => {
+    const rows = results.filter(test).map((r) => r.rows.filter(row).length);
+    return { runs: rows.reduce((sum, n) => sum + n, 0), races: rows.filter((n) => n > 0).length };
+  };
 
   const control = async (text: string) =>
     app.js(`(() => {
@@ -586,7 +588,7 @@ test("検索の条件ごとの件数は、保存した応答から数えた数�
     })()`);
   // 良でない日。何の日かは、架空の開催を作る乱数で決まる
   const track = results.map((r) => r.info.raceSituationCode).find((code) => code !== 0);
-  const cases: [label: string, value: string | true, expected: number][] = [
+  const cases: [label: string, value: string | true, expected: ReturnType<typeof count>][] = [
     ["お気に入りの選手", true, count(() => true, (r) => favorites.includes(r.playerCode))],
     ["メモのあるレース", true, count((r) => memos.includes(r.race))],
     ["距離", "4100", count((r) => r.info.distance === 4100)],
@@ -600,15 +602,54 @@ test("検索の条件ごとの件数は、保存した応答から数えた数�
   await app.click(".kinds button", "レース");
   const total = count(() => true);
   for (const [text, value, expected] of cases) {
-    assert.ok(expected > 0 && expected < total, `${text} で絞れるデータがない`);
+    assert.ok(expected.runs > 0 && expected.runs < total.runs, `${text} で絞れるデータがない`);
     await app.click("button", "条件を消す");
     await control(text);
     if (value === true) await app.click("[data-test]");
     else await app.fill("[data-test]", value);
     await app.click("button.primary", "検索");
-    await app.until("p", `${expected} 件`);
-    assert.equal((await app.cells("table.found")).length, expected, text);
+    await app.until("p", `${expected.runs} 件`);
+    assert.equal((await app.cells("table.found")).length, expected.runs, text);
+    await app.click(".chips button", "1レースずつ");
+    await app.until("table.lines");
+    assert.equal((await app.cells("table.lines")).length, expected.races, text);
+    await app.click(".chips button", "1走ずつ");
+    await app.until("table.found");
   }
+});
+
+test("払戻で探すと、1レース1行で、当たった払戻が出る", async () => {
+  const bets: Record<string, string> = { tns: "単勝", fns: "複勝", rtw: "2連単", rfw: "2連複", rt3: "3連単", rf3: "3連複", wid: "ワイド" };
+  const expected = new Map<string, string[]>();
+  for (const [resource, { refundInfo }] of readAll(demo.db, "result/%")) {
+    const paid = Object.entries(bets).flatMap(([bet, label]) =>
+      refundInfo[bet].list
+        .filter((p: any) => p.refund >= 20000)
+        .map((p: any) => {
+          const cars = [p.carNo, p["1thCarNo"], p["2thCarNo"], p["3thCarNo"]].filter((car) => car);
+          return `${label} ${cars.join(bet === "rtw" || bet === "rt3" ? " → " : " - ")} ${p.refund.toLocaleString()}円 ${p.pop}番人気`;
+        }),
+    );
+    const [, place, date = "", no] = resource.split("/");
+    const [year, month, dayOfMonth] = date.split("-").map(Number);
+    if (paid.length > 0) expected.set(`${year}/${month}/${dayOfMonth} ${PLACES.get(Number(place))} ${no}R`, paid);
+  }
+  assert.ok(expected.size > 1);
+
+  await app.click("button.tab", "検索");
+  await app.click("button", "条件を消す");
+  await app.fill("input[aria-label='最低の払戻額']", "20000");
+  await app.click("button.primary", "検索");
+  await app.click(".chips button", "1レースずつ");
+  await app.until("p", `${expected.size} 件`);
+  const shown = (await app.cells("table.lines")).map((r) => [
+    `${r[0]!.replace(/\(.*/, "")} ${r[1]} ${r[2]}`,
+    r.at(-1)!.split("\n").map(name),
+  ]);
+  assert.deepEqual(Object.fromEntries(shown), Object.fromEntries(expected));
+  await app.click("table.lines tbody tr td");
+  await app.until("button.tab[aria-current]", "開催・レース");
+  await app.until("h3", `${shown[0]![0]!.toString().split(" ").at(-1)} `);
 });
 
 test("設定は、続けて切り替えても、どちらも残る", async () => {

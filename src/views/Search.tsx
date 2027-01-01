@@ -1,8 +1,9 @@
 import { Activity, useContext, useState } from "react";
-import { api, type SearchQuery } from "../api";
+import { api, type SearchQuery, type SearchRow } from "../api";
 import { Car, Choice, ErrorText, PlayerLink } from "../components";
 import { BETS, dayLabel, finishLabel, meetingName, numberOf, PLACES, placeName, seconds, TRACKS } from "../format";
 import { LinksContext, useQuery, useShared } from "../hooks";
+import RaceLines from "../RaceLines";
 import Memos from "./Memos";
 
 const BLANK = {
@@ -59,6 +60,18 @@ const KINDS = [
   ["memo", "メモ"],
 ] as const;
 
+/** 結果の1行を、何にするか */
+const UNITS = [
+  ["run", "1走ずつ"],
+  ["race", "1レースずつ"],
+] as const;
+type Unit = (typeof UNITS)[number][0];
+
+async function find(query: SearchQuery, unit: Unit) {
+  if (unit === "run") return { byRun: await api.search(query) };
+  return { byRace: await api.searchRaces(query) };
+}
+
 export default function Search() {
   const [kind, setKind] = useState<(typeof KINDS)[number][0]>("race");
   const views = { race: <RaceSearch />, memo: <Memos /> };
@@ -87,11 +100,13 @@ function RaceSearch() {
   const { data: choices } = useQuery("choices", api.searchChoices, { revision });
   const [form, setForm] = useState<Form>(BLANK);
   const [submitted, setSubmitted] = useState<{ query: SearchQuery; count: number } | null>(null);
+  const [unit, setUnit] = useState<Unit>("run");
   const { data, error } = useQuery(
-    submitted && String(submitted.count),
-    () => api.search(submitted?.query ?? toQuery(BLANK)),
+    submitted && `${submitted.count}/${unit}`,
+    () => find(submitted?.query ?? toQuery(BLANK), unit),
     { keep: true },
   );
+  const page = data && (data.byRace ?? data.byRun);
   const field = (name: Field<string>) => ({
     value: form[name],
     onChange: (e: { target: { value: string } }) => setForm({ ...form, [name]: e.target.value }),
@@ -158,63 +173,84 @@ function RaceSearch() {
           </button>
         </div>
       </form>
-      <p className="muted">条件がすべて空なら、集めた結果を新しい順に出します。日付を押すとレースを開きます。</p>
+      <p className="muted">
+        条件がすべて空なら、集めた結果を新しい順に出します。日付やレースの行を押すと、レースを開きます。「1レースずつ」にすると、条件に合う走のあるレースを、着順や払戻と一緒に1行で出します。
+      </p>
+      <div className="chips">
+        {UNITS.map(([key, label]) => (
+          <button key={key} type="button" aria-current={unit === key || undefined} onClick={() => setUnit(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
       <ErrorText>{error}</ErrorText>
-      {data && (
+      {page && (
         <>
           <p>
-            {data.hasMore
-              ? `条件に合うものが多いので、新しい ${data.rows.length.toLocaleString()} 件だけを出しています。`
-              : `${data.rows.length.toLocaleString()} 件`}
+            {page.hasMore
+              ? `条件に合うものが多いので、新しい ${page.rows.length.toLocaleString()} 件だけを出しています。`
+              : `${page.rows.length.toLocaleString()} 件`}
           </p>
-          <table className="found">
-            <thead>
-              <tr>
-                <th>日付</th>
-                <th>場</th>
-                <th>R</th>
-                <th>開催</th>
-                <th>レース名</th>
-                <th>着</th>
-                <th>車</th>
-                <th>選手</th>
-                <th className="num">タイム</th>
-                <th className="num">ST</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.rows.map((r) => (
-                <tr key={`${r.place}/${r.date}/${r.raceNo}/${r.carNo}`}>
-                  <td>
-                    <button
-                      type="button"
-                      className="link"
-                      onClick={() => openRace({ place: r.place, date: r.date, raceNo: r.raceNo })}
-                    >
-                      {dayLabel(r.date, true)}
-                    </button>
-                  </td>
-                  <td>{placeName(r.place)}</td>
-                  <td>{r.raceNo}R</td>
-                  <td className="muted" title={r.title ?? undefined}>
-                    {r.title && meetingName(r.title)}
-                  </td>
-                  <td className="muted">{r.raceName}</td>
-                  <td>{finishLabel(r.finishOrder, r.accidentName)}</td>
-                  <td>
-                    <Car no={r.carNo} />
-                  </td>
-                  <td>
-                    <PlayerLink code={r.playerCode} name={r.playerName} />
-                  </td>
-                  <td className="num">{seconds(r.raceMs, 3)}</td>
-                  <td className="num">{seconds(r.stMs, 2)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {data.byRace ? (
+            <RaceLines mixed rows={data.byRace.rows} onOpen={openRace} />
+          ) : (
+            <Runs rows={data.byRun.rows} />
+          )}
         </>
       )}
     </section>
+  );
+}
+
+/** 1人の1走を1行で出す */
+function Runs({ rows }: { rows: SearchRow[] }) {
+  const { openRace } = useContext(LinksContext);
+  return (
+    <table className="found">
+      <thead>
+        <tr>
+          <th>日付</th>
+          <th>場</th>
+          <th>R</th>
+          <th>開催</th>
+          <th>レース名</th>
+          <th>着</th>
+          <th>車</th>
+          <th>選手</th>
+          <th className="num">タイム</th>
+          <th className="num">ST</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={`${r.place}/${r.date}/${r.raceNo}/${r.carNo}`}>
+            <td>
+              <button
+                type="button"
+                className="link"
+                onClick={() => openRace({ place: r.place, date: r.date, raceNo: r.raceNo })}
+              >
+                {dayLabel(r.date, true)}
+              </button>
+            </td>
+            <td>{placeName(r.place)}</td>
+            <td>{r.raceNo}R</td>
+            <td className="muted" title={r.title ?? undefined}>
+              {r.title && meetingName(r.title)}
+            </td>
+            <td className="muted">{r.raceName}</td>
+            <td>{finishLabel(r.finishOrder, r.accidentName)}</td>
+            <td>
+              <Car no={r.carNo} />
+            </td>
+            <td>
+              <PlayerLink code={r.playerCode} name={r.playerName} />
+            </td>
+            <td className="num">{seconds(r.raceMs, 3)}</td>
+            <td className="num">{seconds(r.stMs, 2)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

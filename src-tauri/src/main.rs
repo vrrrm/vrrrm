@@ -70,6 +70,7 @@ fn main() {
             view::set_favorite,
             view::search_choices,
             view::search,
+            view::search_races,
             alert::alerts,
             alert::add_alert,
             alert::remove_alert,
