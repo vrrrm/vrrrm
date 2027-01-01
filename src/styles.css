@@ -470,6 +470,11 @@ thead th {
   vertical-align: top;
 }
 
+/* 長いレース名は、幅が足りないときだけ折り返す */
+.lines .name {
+  white-space: normal;
+}
+
 .lines tbody tr:hover {
   background: var(--raised);
 }

@@ -50,7 +50,7 @@ export default function RaceLines({ rows, onOpen, mixed = false }: Props) {
                 {r.hasMemo && <span className="memo-mark" role="img" aria-label="メモあり" />}
               </td>
               {!mixed && <td>{r.startTime}</td>}
-              <td className="muted">{r.raceName}</td>
+              <td className="muted name">{r.raceName}</td>
               {r.hasResult ? (
                 <Outcome race={r} mixed={mixed} />
               ) : (
