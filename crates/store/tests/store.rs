@@ -214,12 +214,13 @@ fn finished_races_are_never_fetched_again() {
 fn race_day_data_is_confirmed_once_afterwards() {
     let mut store = Store::open_in_memory().unwrap();
     let key = fixtures::key(1);
-    ingest_race(&mut store, key, on_race_day(12, 0));
     let fetch = |s: &Store, r: Resource, t| s.should_fetch(&r, t).unwrap();
 
-    // 当日は10分あける。結果は出たら取り直さない
-    assert!(!fetch(&store, Resource::Program(key), on_race_day(12, 9)));
-    assert!(fetch(&store, Resource::Program(key), on_race_day(12, 11)));
+    // 走る前は10分あける。結果は出たら取り直さない
+    store.ingest(&Resource::Program(key), &fixtures::program(&key), on_race_day(9, 0)).unwrap();
+    assert!(!fetch(&store, Resource::Program(key), on_race_day(9, 9)));
+    assert!(fetch(&store, Resource::Program(key), on_race_day(9, 11)));
+    ingest_race(&mut store, key, on_race_day(12, 0));
     assert!(!fetch(&store, Resource::Result(key), on_race_day(18, 0)));
 
     // 翌日に1回だけ確かめて終わり
@@ -227,6 +228,66 @@ fn race_day_data_is_confirmed_once_afterwards() {
     assert!(fetch(&store, Resource::Result(key), next_day));
     store.ingest(&Resource::Result(key), &fixtures::result(&key), next_day).unwrap();
     assert!(!fetch(&store, Resource::Result(key), later()));
+}
+
+/// 走り終えたレースは、結果がそろえば、もう変わらない(発走は 10:56。結果は 11:01 から)
+#[test]
+fn a_finished_race_is_left_alone_for_the_rest_of_the_day() {
+    let mut store = Store::open_in_memory().unwrap();
+    let key = fixtures::key(1);
+    let (info, program, odds) = (Resource::Info(key), Resource::Program(key), Resource::Odds(key));
+    let fetch = |s: &Store, r: &Resource, t| s.should_fetch(r, t).unwrap();
+    let evening = on_race_day(18, 0);
+    let mut early = fixtures::info(&key);
+    early["raceWeather"] = json!(null);
+
+    // 結果がまだなければ、走った後に確かめたものも取り直す(遅れや中止かもしれない)
+    store.ingest(&info, &fixtures::info(&key), on_race_day(11, 10)).unwrap();
+    store.ingest(&odds, &fixtures::odds(), on_race_day(11, 10)).unwrap();
+    store.mark_empty(&Resource::Result(key), on_race_day(11, 10)).unwrap();
+    assert!(fetch(&store, &info, evening) && fetch(&store, &odds, evening));
+
+    // 走る前に確かめたものは、結果がそろっていても取り直す
+    store.ingest(&info, &early, on_race_day(11, 0)).unwrap();
+    store.ingest(&program, &fixtures::program(&key), on_race_day(11, 0)).unwrap();
+    store.ingest(&odds, &fixtures::odds(), on_race_day(11, 0)).unwrap();
+    store.ingest(&Resource::Result(key), &fixtures::result(&key), on_race_day(11, 30)).unwrap();
+    for r in [&info, &program, &odds] {
+        assert!(fetch(&store, r, evening), "{r}");
+    }
+
+    // 走った後に確かめれば終わり。レース情報は、発走時の天候が入るまで取り直す
+    store.ingest(&info, &early, on_race_day(11, 1)).unwrap();
+    store.ingest(&program, &fixtures::program(&key), on_race_day(11, 1)).unwrap();
+    store.ingest(&odds, &fixtures::odds(), on_race_day(11, 1)).unwrap();
+    assert!(!fetch(&store, &program, evening) && !fetch(&store, &odds, evening));
+    assert!(fetch(&store, &info, evening), "発走時の天候がまだない");
+    store.ingest(&info, &fixtures::info(&key), on_race_day(11, 40)).unwrap();
+    assert!(!fetch(&store, &info, evening));
+
+    // 翌日には、ほかと同じく1回だけ確かめる
+    let next_day = date(2026, 12, 27).at(8, 0, 0, 0);
+    for r in [&info, &program, &odds] {
+        assert!(fetch(&store, r, next_day), "{r}");
+    }
+
+    // 途中の結果のうちは、終わったとみなさない
+    let mut partial = fixtures::result(&key);
+    fixtures::make_partial(&mut partial);
+    store.ingest(&Resource::Result(key), &partial, on_race_day(11, 50)).unwrap();
+    for r in [&info, &program, &odds] {
+        assert!(fetch(&store, r, evening), "{r}");
+    }
+    store.ingest(&Resource::Result(key), &fixtures::result(&key), on_race_day(12, 0)).unwrap();
+    assert!(!fetch(&store, &odds, evening));
+
+    // 発走が遅れていたと分かれば、その前に確かめたものは取り直す。時刻が分からないときも同じ
+    for start in [json!("11:30"), json!(null)] {
+        let mut moved = fixtures::info(&key);
+        moved["raceStartTime"] = start;
+        store.ingest(&info, &moved, on_race_day(12, 0)).unwrap();
+        assert!(fetch(&store, &odds, evening), "{moved}");
+    }
 }
 
 #[test]

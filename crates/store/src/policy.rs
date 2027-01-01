@@ -46,15 +46,38 @@ pub(crate) fn odds_still_available(now: DateTime) -> (Date, Date) {
     (today.saturating_sub(Span::new().days(ODDS_KEPT_DAYS)), today)
 }
 
-/// 発走時刻が分かっていて、まだ結果が出ていないはずのとき真
-fn before_finish(conn: &Connection, race: &RaceKey, now: DateTime) -> Result<bool, StoreError> {
+/// 結果が出はじめるはずの時刻。発走時刻が分からなければ None
+fn finish_expected_at(conn: &Connection, race: &RaceKey) -> Result<Option<DateTime>, StoreError> {
     let start: Option<String> = conn
         .query_row("SELECT start_time FROM races WHERE race_id = ?1", [race.id()], |r| r.get(0))
         .optional()?
         .flatten();
-    let Some(start) = start.and_then(|s| s.parse::<Time>().ok()) else { return Ok(false) };
-    let earliest = race.date.to_datetime(start).saturating_add(Span::new().minutes(RESULT_AFTER_MINUTES));
-    Ok(now < earliest)
+    let Some(start) = start.and_then(|s| s.parse::<Time>().ok()) else { return Ok(None) };
+    Ok(Some(race.date.to_datetime(start).saturating_add(Span::new().minutes(RESULT_AFTER_MINUTES))))
+}
+
+/// 結果がそろったレースの、走り終えた後に確かめた内容か。その後に変わるのは、場の天候だけだった。
+/// 発走時の天候は、そろった結果と同じころに入る。先に取ったレース情報に、まだ入っていないことがある
+fn is_settled(
+    conn: &Connection,
+    resource: &Resource,
+    race: &RaceKey,
+    checked_at: &str,
+) -> Result<bool, StoreError> {
+    if finish_expected_at(conn, race)?.is_none_or(|t| checked_at < stamp(t).as_str()) {
+        return Ok(false);
+    }
+    let sql = format!(
+        "SELECT EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id) AND NOT {PARTIAL_RESULT}
+                AND (?2 OR r.race_weather IS NOT NULL)
+           FROM races r WHERE race_id = ?1"
+    );
+    let needs_no_weather = !matches!(resource, Resource::Info(_));
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row((race.id(), needs_no_weather), |r| r.get(0))
+        .optional()?
+        .unwrap_or(false))
 }
 
 pub(crate) fn record(
@@ -95,7 +118,7 @@ pub(crate) fn should_fetch(
     now: DateTime,
 ) -> Result<bool, StoreError> {
     if let Resource::Result(race) = resource
-        && before_finish(conn, race, now)?
+        && finish_expected_at(conn, race)?.is_some_and(|t| now < t)
     {
         return Ok(false);
     }
@@ -129,6 +152,7 @@ pub(crate) fn should_fetch(
         "provisional" if !after_race_day && matches!(resource, Resource::Result(_)) => {
             older_than(Span::new().minutes(SAME_DAY_MINUTES)) && is_partial(conn, race)?
         }
+        "provisional" if !after_race_day && is_settled(conn, resource, race, &checked_at)? => false,
         "provisional" | "empty" if after_race_day => checked_at < stamp(today.at(DAY_STARTS_AT, 0, 0, 0)),
         _ => older_than(Span::new().minutes(SAME_DAY_MINUTES)),
     })
