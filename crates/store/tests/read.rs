@@ -375,11 +375,17 @@ fn a_favorite_shows_the_same_deadline_as_the_alert() {
         (Some("11:28"), Some("2026-12-26T11:26:00"))
     );
     assert_eq!(run.close_at, s.alerts(now).unwrap()[0].close_at);
-    // 前の日に見るときは、その日の応答にある時刻は使わない
-    let before = s.today(morning(25)).unwrap().favorites.unwrap();
-    assert!(
-        before.iter().all(|r| r.date == "2026-12-26" && r.close_at.as_deref() != Some("2026-12-26T11:26:00"))
-    );
+
+    // 前の日の「本日の開催」にある 2R は、その日のもので、明日の 2R ではない
+    let mut s = Store::open_in_memory().unwrap();
+    let evening = |h| day(25).at(h, 0, 0, 0);
+    s.ingest(&Resource::Info(two), &fixtures::info(&two), evening(18)).unwrap();
+    s.ingest(&Resource::Program(two), &fixtures::program(&two), evening(18)).unwrap();
+    s.ingest(&Resource::HoldToday, &hold(2, "19:28", "19:26"), evening(19)).unwrap();
+    s.set_favorite(&rider, true, evening(19)).unwrap();
+    let tomorrow = &s.today(evening(19)).unwrap().favorites.unwrap()[0];
+    assert_eq!((tomorrow.date.as_str(), tomorrow.race_no), ("2026-12-26", 2));
+    assert_eq!(tomorrow.close_at.as_deref(), Some("2026-12-26T10:54:00"));
 }
 
 #[test]
