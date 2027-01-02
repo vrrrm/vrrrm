@@ -1134,7 +1134,7 @@ fn days_with_missing_odds_are_listed_from_the_oldest() {
     assert_eq!(list(None, day(26).at(18, 0, 0, 0)), all[..3]);
     assert_eq!(list(None, day(27).at(0, 59, 0, 0)), all[..3]);
     assert_eq!(list(None, day(27).at(1, 0, 0, 0)), all);
-    // 約1か月たつと、もう取れない
+    // 31 日より前の日は、知らせない
     assert_eq!(list(None, date(2027, 1, 24).at(9, 0, 0, 0)), all);
     assert_eq!(list(None, date(2027, 1, 25).at(9, 0, 0, 0)), all[1..]);
 }
@@ -1266,7 +1266,7 @@ fn days_never_collected_are_found_in_past_runs() {
         row(3, "12-26", 3),
         row(5, "12-27", 0),
     ];
-    // 31 日前の 11/28 までは、まだ取れるはず
+    // 31 日前の 11/28 までを知らせる
     assert_eq!(list(&s, None, later()), all);
     assert_eq!(list(&s, Some(2), later()), [all[1].clone(), all[4].clone()]);
     assert_eq!(list(&s, None, day(27).at(20, 0, 0, 0)).last(), Some(&all[6]), "今日はまだ途中");

@@ -380,7 +380,7 @@ fn an_empty_answer_does_not_undo_saved_data() {
     assert!(store.latest_raw(&resource).unwrap().is_some());
 }
 
-/// 当日に取ったきりのオッズは、1か月後には取り直せない。毎回聞きに行かないようにする
+/// 当日に取ったきりのオッズが、公式サイトから消えていることもある。毎回聞きに行かないようにする
 #[test]
 fn provisional_data_becomes_final_when_it_can_no_longer_be_fetched() {
     let mut store = Store::open_in_memory().unwrap();

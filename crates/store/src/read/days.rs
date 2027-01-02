@@ -252,10 +252,10 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// オッズが欠けていて、まだ公式サイトから取れるはずの日。まだ集めていない日も入る。
-    /// 先に取れなくなる、古い日から
+    /// オッズが欠けている、最近の日。まだ集めていない日も入る。
+    /// いつまで取れるか分からないので、古い日から
     pub fn odds_gaps(&self, place: Option<i64>, now: DateTime) -> Result<Vec<DayRow>, StoreError> {
-        let (from, before) = policy::odds_still_available(now);
+        let (from, before) = policy::watched_days(now);
         let columns = day_columns();
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {columns}
@@ -287,7 +287,7 @@ impl Store {
     /// 選手の戦績から1レースだけ集めた日もあるので、手を付けていないレースは数えない。
     /// 結果は後からでも取れるので、新しい日から。オッズも足りない日は `odds_gaps` にあるので除く
     pub fn result_gaps(&self, place: Option<i64>, now: DateTime) -> Result<Vec<DayRow>, StoreError> {
-        let (from, before) = policy::odds_still_available(now);
+        let (from, before) = policy::watched_days(now);
         let from = from.to_string();
         let columns = day_columns();
         let mut stmt = self.conn.prepare_cached(&format!(

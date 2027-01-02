@@ -153,7 +153,7 @@ const GAPS = 5;
 /** 1度に集める日数。1日に送れる数を使い切ると、その日のレースも取れなくなるので、半分までにする */
 const BULK = 20;
 
-/** オッズは後から取れなくなるので、まだ集めていない日と欠けている日を、一覧の先頭にも出す */
+/** オッズは後から取れなくなるかもしれないので、まだ集めていない日と欠けている日を、一覧の先頭にも出す */
 function OddsGaps({ place, ...list }: { place: number | null } & ListProps) {
   const { revision } = useShared();
   const { data, error } = useQuery(`gaps/${place}`, () => api.oddsGaps(place), { revision, keep: true });
@@ -163,7 +163,7 @@ function OddsGaps({ place, ...list }: { place: number | null } & ListProps) {
     <div className="gaps missing-odds">
       <h3 className="date">オッズが足りない日 {data.length} 日(古い順)</h3>
       <p className="muted">
-        約1か月で、公式サイトから取れなくなります。未収集の日は、集めた出走表の過去成績などから見つけたものです。
+        直近の約1か月分です。公式サイトにいつまで残るかは分かっていないので、早めに集めてください。未収集の日は、集めた出走表の過去成績などから見つけたものです。
       </p>
       <CollectGaps place={place} days={data.slice(0, BULK)} rest={data.length > BULK} />
       <GapDays
@@ -358,7 +358,7 @@ function CollectDay({ day: d, races }: DayDetail) {
       </button>
       <span className="muted">
         {onlyOdds
-          ? `オッズが ${missingOdds(d)} レース分足りません。公式サイトでは、開催から約1か月で取れなくなります。`
+          ? `オッズが ${missingOdds(d)} レース分足りません。公式サイトにいつまで残るかは、分かっていません。`
           : "12レースの日で、最大で約50件・2〜3分です。"}
         {partial.length > 0 &&
           ` 途中の結果は ${partial.join("、")} です。そのレースだけなら、「このレースを取り直す」の4件で取り直せます。`}

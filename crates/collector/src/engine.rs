@@ -200,7 +200,7 @@ impl<T: Transport, C: Clock> Engine<T, C> {
             let Ok(place) = u8::try_from(m.meeting.place_code) else { continue };
             days.extend(m.days.iter().filter(|d| wanted(d.date)).map(|d| (d.date, place)));
         }
-        // オッズは約1か月で取れなくなるので、古い日から取る
+        // オッズがいつまで残るか分からないので、古い日から取る
         days.sort_unstable();
         days.dedup();
         Ok(Plan::Expand(days.into_iter().map(|(date, place)| Job::Day { place, date }).collect()))

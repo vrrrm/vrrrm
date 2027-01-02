@@ -35,7 +35,7 @@ export default function Settings({ version }: { version: ReactNode }) {
         <input {...check("keepPredictions", api.setKeepPredictions)} /> 公式の予想とコメントも残す
       </label>
       <p className="muted">
-        これから集める分だけに効きます。画面には出さず、自分の PC のデータベースに残すだけです。多くはオッズと一緒に届くので、開催から約1か月で取れなくなります。外しても、残した分は消えません。
+        これから集める分だけに効きます。画面には出さず、自分の PC のデータベースに残すだけです。多くはオッズと一緒に届き、公式サイトにいつまで残るかは分かっていません。外しても、残した分は消えません。
       </p>
 
       <AlertSettings />

@@ -422,7 +422,7 @@ function Odds({ odds, bet, onTab, jobs, onFetch, shown, onShow }: OddsProps) {
         </FetchButton>
         {odds && <span className="muted">{timeLabel(odds.checkedAt)} 時点</span>}
       </div>
-      {!bet && <p className="muted">保存したオッズはありません。公式サイトでは、約1か月で取れなくなります。</p>}
+      {!bet && <p className="muted">保存したオッズはありません。公式サイトに残っていれば、「オッズを取り直す」で集められます。</p>}
       {odds && bet && (
         <>
           <div className="chips">

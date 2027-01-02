@@ -137,7 +137,7 @@ pub fn collect_range(state: State<'_, AppState>, place: u8, from: String, to: St
     state.collect(&jobs, Priority::Past)
 }
 
-/// オッズが欠けている日を、先に取れなくなる日から `days` 日分だけ集める
+/// オッズが欠けている日を、古い日から `days` 日分だけ集める
 #[tauri::command(async)]
 pub fn collect_gaps(state: State<'_, AppState>, place: Option<i64>, days: usize) -> Answer<()> {
     let gaps = state.with_store(|s| s.odds_gaps(place, clock::now()))?;
