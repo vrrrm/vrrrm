@@ -481,6 +481,7 @@ test("節のまとめは、ランクで並べ替えられ、レースを見て�
   assert.deepEqual(await ranks(), sorted);
   await app.js(`document.querySelector("table.meeting tbody tr").cells[5].querySelector("button").click()`);
   await app.until("table.entries");
+  assert.equal(await app.count("th[aria-sort]"), 0, "レースの表の並びは変えない");
   await app.click(".turns button", "戻る");
   await app.until("table.meeting tbody tr");
   assert.deepEqual(await ranks(), sorted);
