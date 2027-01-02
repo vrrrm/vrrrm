@@ -137,10 +137,19 @@ export const hasAllResults = (d: DayRow) => d.finalRaceNo !== null && d.results 
 /** オッズの足りないレースの数 */
 export const missingOdds = (d: DayRow) => Math.max(0, raceCount(d) - d.odds);
 
-/** この日を集めるのに送る件数の見当。1レースに、レース情報、出走表、結果、オッズの4件。最終レースが分からなければ12レースとみなす */
+/** この日を集めるのに送る件数の見当。1レースに、レース情報、出走表、結果、オッズの4件。最終レースが分からなければ12レースとみなすので、多めになる */
 export function requestCount(d: DayRow): number {
   const races = d.finalRaceNo ?? Math.max(d.races, 12);
   return Math.max(0, (races - d.races) * 2 + (races - d.results) + (races - d.odds));
+}
+
+/**
+ * 送り終えるまでの時間の見当。1件ずつ、2秒以上空けて送る。
+ * まとめて集めた 1,614 件では、応答を待つ分も入れて、1件に平均 2.7 秒かかった
+ */
+export function sendingTime(count: number): string {
+  const [short, long] = [2, 3].map((seconds) => Math.ceil((count * seconds) / 60));
+  return short === long ? `約 ${short} 分` : `約 ${short}〜${long} 分`;
 }
 
 /** どこまで集めてあるか。結果がそろっていても、オッズが欠けていれば、そのことを出す */

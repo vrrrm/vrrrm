@@ -11,6 +11,7 @@ import {
   placeName,
   progressLabel,
   requestCount,
+  sendingTime,
 } from "../format";
 import { useArrows, useQuery, useShared } from "../hooks";
 import RaceLines from "../RaceLines";
@@ -205,7 +206,7 @@ function CollectGaps({ place, days, rest }: { place: number | null; days: DayRow
         {days.length} 日分をまとめて集める
       </button>
       <p className="muted">
-        約 {count.toLocaleString()} 件を送ります(少なくとも約 {Math.ceil((count * 2) / 60)} 分)。
+        最大で約 {count.toLocaleString()} 件を送ります({sendingTime(count)})。
         {count > left &&
           `今日送れるのは、あと ${left.toLocaleString()} 件です。残りは、日付が変わってから「データ収集」で再開できます。`}
       </p>
@@ -317,7 +318,7 @@ function CollectDay({ day: d }: { day: DayRow }) {
       <span className="muted">
         {onlyOdds
           ? `オッズが ${missingOdds(d)} レース分足りません。公式サイトでは、開催から約1か月で取れなくなります。`
-          : "12レースの日で、約50件・2分です。"}
+          : "12レースの日で、約50件・2〜3分です。"}
       </span>
       <ErrorText>{error}</ErrorText>
     </div>

@@ -51,6 +51,7 @@ fn main() {
             window::show(app);
             app.manage(AppState::open(&database_path(app)?));
             alert::start(app.handle().clone());
+            update::sweep(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

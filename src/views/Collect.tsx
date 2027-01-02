@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type PanelState } from "../api";
 import { ErrorText, FetchButton } from "../components";
-import { jobLabel, PLACES } from "../format";
+import { jobLabel, PLACES, sendingTime } from "../format";
 import { useQuery, useShared } from "../hooks";
 
 export const STATES: Record<PanelState, string> = {
@@ -36,7 +36,7 @@ export default function Collect() {
         {queued > 0 && (
           <>
             {" "}
-            残り {queued.toLocaleString()} 件(少なくとも約 {Math.ceil((queued * 2) / 60)} 分)
+            残り {queued.toLocaleString()} 件({sendingTime(queued)})
           </>
         )}
       </p>

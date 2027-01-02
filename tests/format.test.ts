@@ -22,6 +22,7 @@ import {
   raceNotes,
   rate,
   seconds,
+  sendingTime,
   signed,
   tightName,
   timeLabel,
@@ -127,6 +128,12 @@ test("集まり具合。結果がそろっても、オッズが欠けていれ�
   assert.equal(missingOdds({ ...day, odds: 9 }), 3);
   assert.equal(missingOdds({ ...day, finalRaceNo: null, races: 5, odds: 4 }), 1);
   assert.equal(missingOdds({ ...day, finalRaceNo: null, races: 5, odds: 6 }), 0);
+});
+
+test("送り終えるまでの時間は、幅を付けて出す", () => {
+  assert.equal(sendingTime(960), "約 32〜48 分");
+  assert.equal(sendingTime(48), "約 2〜3 分");
+  assert.equal(sendingTime(3), "約 1 分");
 });
 
 test("集めるのに送る件数の見当を出す", () => {
