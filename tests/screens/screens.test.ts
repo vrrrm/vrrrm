@@ -164,10 +164,22 @@ test("お気に入りの選手が乗るレースは、1つずつでも、まと�
   const invoke = (command: string) => app.js(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)})`);
   const chosen = async () => (await invoke("alerts")).races.map((r: any) => r.raceNo);
   const before: number[] = await chosen();
+  // 1つのレースに、お気に入りが2人乗るようにする
+  const [one] = (await invoke("today")).favorites;
+  const mate = readRaw(demo.db, `program/${one.place}/${one.date}/${one.raceNo}`).playerList
+    .find((p: any) => p.playerCode !== one.playerCode && !p.absent).playerCode;
+  const favor = (on: boolean) =>
+    app.js(`window.__TAURI_INTERNALS__.invoke("set_favorite", { code: "${mate}", on: ${on} })`);
+  await favor(true);
+  await app.click("button.tab", "検索");
+  await app.click("button.tab", "本日の開催");
+  await app.until("table.favorites tbody tr");
   // 今は 10:22。1R は 10:27 に締め切る
   const rides = (await invoke("today")).favorites.filter((r: any) => !r.absent);
   const races: number[] = [...new Set<number>(rides.map((r: any) => r.raceNo))];
   assert.ok(races.length > 1, "お気に入りの選手が、1つのレースにしか乗らない");
+  assert.ok(races.length < rides.length);
+  await app.until("table.favorites tr:nth-child(2)");
   assert.equal(await app.count("table.favorites button.toggle"), rides.length);
 
   const button = `table.favorites button.toggle[aria-pressed="false"]`;
@@ -188,6 +200,7 @@ test("お気に入りの選手が乗るレースは、1つずつでも、まと�
   await app.click("button.toggle", all);
   await app.until("button.toggle[aria-pressed='false']", all);
   assert.deepEqual(await chosen(), before.filter((no) => !races.includes(no)), "まとめて外せる");
+  await favor(false);
 });
 
 test("集めてある最近の開催が、本日の開催の下に新しい順に並ぶ", async () => {
