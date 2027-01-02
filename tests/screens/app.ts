@@ -26,8 +26,17 @@ export function makeDemo(): { dir: string; db: string } {
   return { dir, db };
 }
 
-/** 保存した応答を、アプリを通さずに読む。`resource` は LIKE の形で、名前と中身の組を古い順に返す */
+const read = new Map<string, [name: string, body: any][]>();
+
+/** 保存した応答を、アプリを通さずに読む。`resource` は LIKE の形で、名前と中身の組を古い順に返す。送らないので、増えない */
 export function readAll(db: string, resource: string): [name: string, body: any][] {
+  const key = `${db} ${resource}`;
+  const rows = read.get(key) ?? readRows(db, resource);
+  read.set(key, rows);
+  return rows;
+}
+
+function readRows(db: string, resource: string): [name: string, body: any][] {
   const conn = new DatabaseSync(db, { readOnly: true });
   try {
     return conn

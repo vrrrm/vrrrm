@@ -70,7 +70,11 @@ races: Array<RaceLine>,
 /**
  * 日付順で前と後の開催日(ほかの場も含む)
  */
-prev: DayKey | null, next: DayKey | null, };
+prev: DayKey | null, next: DayKey | null, 
+/**
+ * どの節の日かが分かり、節のまとめを出せるか
+ */
+inMeeting: boolean, };
 
 export type DayKey = { place: number, date: string, };
 
@@ -209,6 +213,32 @@ next: NextRace | null,
  * 最終レースの発走時刻を過ぎた
  */
 finished: boolean, liveStartTime: string | null, liveEndTime: string | null, };
+
+export type MeetingDay = { day: DayRow, 
+/**
+ * 結果を集めてあり、画面で開けるレースの番号
+ */
+races: Array<number>, };
+
+export type MeetingDetail = { 
+/**
+ * 古い順
+ */
+days: Array<MeetingDay>, 
+/**
+ * 最後に走ったレースの新しい順で、同じレースなら着順。優勝戦は最終日の終わりにあるので、その着順が先頭に来る
+ */
+riders: Array<MeetingRider>, };
+
+export type MeetingRider = { code: string, name: string, homePlace: number | null, 
+/**
+ * この節の出走表にある、最後のランク
+ */
+rank: string | null, 
+/**
+ * 古い順。集めた結果と、ほかの出走表に付いていた過去成績から
+ */
+runs: Array<MeetingRun>, };
 
 export type MeetingRun = { date: string, raceNo: number, finishOrder: number | null, accidentName: string | null, };
 

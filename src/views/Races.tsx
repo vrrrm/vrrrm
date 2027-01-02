@@ -15,6 +15,7 @@ import {
 } from "../format";
 import { useArrows, useQuery, useShared } from "../hooks";
 import RaceLines from "../RaceLines";
+import Meeting from "./Meeting";
 import RacePane from "./RacePane";
 
 interface Props {
@@ -299,19 +300,31 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
           {data?.day.dayNo && <small> {data.day.dayNo}日目</small>}
         </h2>
         {move(data?.next ?? null, "次の開催 ›")}
+        {data?.inMeeting && (
+          <button
+            type="button"
+            className="toggle"
+            aria-pressed={!!race.meeting}
+            title="初日から最終日までの着順を、選手ごとに並べます"
+            onClick={() => onSelect({ place: race.place, date: race.date, meeting: !race.meeting })}
+          >
+            節のまとめ
+          </button>
+        )}
       </div>
       {data?.day.title && <p className="muted">{data.day.title}</p>}
       <ErrorText>{error}</ErrorText>
       {data === null && <p>この日のデータはありません。</p>}
       {data && <CollectDay {...data} />}
-      <div className="chips races">
+      {/* 節のまとめは長いので、レースの並びの代わりに、表の見出しを固定する */}
+      <div className={race.meeting ? "chips" : "chips races"}>
         <button type="button" disabled={before === undefined} title="← キーでも移れます" onClick={() => open(before)}>
           ← 前のレース
         </button>
         {!!data?.races.length && (
           <button
             type="button"
-            aria-current={raceNo === undefined || undefined}
+            aria-current={(raceNo === undefined && !race.meeting) || undefined}
             title="この日の結果を1つの表で見る"
             onClick={() => onSelect({ place: race.place, date: race.date })}
           >
@@ -334,7 +347,8 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
           次のレース →
         </button>
       </div>
-      {!!data?.races.length && raceNo === undefined && <RaceLines rows={data.races} onOpen={onSelect} />}
+      {race.meeting && <Meeting race={race} onSelect={onSelect} />}
+      {!!data?.races.length && raceNo === undefined && !race.meeting && <RaceLines rows={data.races} onOpen={onSelect} />}
       {data && raceNo !== undefined && (
         <RacePane place={race.place} date={race.date} raceNo={raceNo} tab={bet} onTab={setBet} />
       )}
@@ -361,9 +375,9 @@ function CollectDay({ day: d, races }: DayDetail) {
       <span className="muted">
         {onlyOdds
           ? `オッズが ${missingOdds(d)} レース分足りません。公式サイトでは、開催から約1か月で取れなくなります。`
-          : "12レースの日で、約50件・2〜3分です。"}
+          : "12レースの日で、最大で約50件・2〜3分です。"}
         {partial.length > 0 &&
-          ` 途中の結果は ${partial.join("、")} です。そのレースの「このレースを取り直す」なら、4件で済みます。`}
+          ` 途中の結果は ${partial.join("、")} です。そのレースだけなら、「このレースを取り直す」の4件で取り直せます。`}
       </span>
       <ErrorText>{error}</ErrorText>
     </div>

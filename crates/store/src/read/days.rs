@@ -64,6 +64,8 @@ pub struct DayDetail {
     /// 日付順で前と後の開催日(ほかの場も含む)
     pub prev: Option<DayKey>,
     pub next: Option<DayKey>,
+    /// どの節の日かが分かり、節のまとめを出せるか
+    pub in_meeting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -149,16 +151,16 @@ const ALL_DAYS: &str = "(SELECT place_code, race_date FROM race_days
 
 /// 集めた出走表に付いていた過去成績にある日。`:first` から `:end` の手前までの `race_id` を見る。
 /// 一覧にもない、集め忘れた日が見つかる
-const PAST_DAYS: &str = "SELECT race_id / 100 % 10 AS place_code,
+pub(super) const PAST_DAYS: &str = "SELECT race_id / 100 % 10 AS place_code,
            printf('%04d-%02d-%02d', race_id / 10000000, race_id / 100000 % 100, race_id / 1000 % 100) AS race_date
       FROM past_runs WHERE race_id >= :first AND race_id < :end";
 
 /// その日の、どのレースの `race_id` よりも小さい数
-fn day_start(date: Date) -> i64 {
+pub(super) fn day_start(date: Date) -> i64 {
     (i64::from(date.year()) * 10_000 + i64::from(date.month()) * 100 + i64::from(date.day())) * 1000
 }
 
-fn day_columns() -> String {
+pub(super) fn day_columns() -> String {
     format!(
         "d.place_code, d.race_date, m.title, m.grade_name, m.nighter_name, rd.day_no, rd.final_race_no,
     (SELECT COUNT(*) FROM races r WHERE r.place_code = d.place_code AND r.race_date = d.race_date
@@ -184,11 +186,11 @@ fn day_columns() -> String {
     )
 }
 
-const DAY_JOINS: &str =
+pub(super) const DAY_JOINS: &str =
     "LEFT JOIN race_days rd ON rd.place_code = d.place_code AND rd.race_date = d.race_date
     LEFT JOIN meetings m ON m.meeting_id = rd.meeting_id";
 
-fn day_row(r: &Row<'_>) -> rusqlite::Result<DayRow> {
+pub(super) fn day_row(r: &Row<'_>) -> rusqlite::Result<DayRow> {
     Ok(DayRow {
         place: r.get(0)?,
         date: r.get(1)?,
@@ -345,7 +347,8 @@ impl Store {
                 .optional()
         };
         let (prev, next) = (neighbour("<", "DESC")?, neighbour(">", "ASC")?);
-        Ok(Some(DayDetail { day, races, prev, next }))
+        let in_meeting = self.period(place, race_date)?.is_some();
+        Ok(Some(DayDetail { day, races, prev, next, in_meeting }))
     }
 
     /// 本日の開催。保存してあるものだけを見る

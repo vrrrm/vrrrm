@@ -281,6 +281,51 @@ test("今節の着順は、保存した応答から集めた着順と同じ", as
   await openRace(12);
 });
 
+test("節のまとめは、保存した応答から集めた着順と同じ", async () => {
+  await openDay(app, day);
+  await app.click("button.toggle", "節のまとめ");
+  await app.until("table.meeting tbody tr");
+  const head = (await app.text("table.meeting thead")).split(/\s+/);
+  const dates = [2, 1, 0].map((ago) => new Date(Date.parse(day) - ago * 86_400_000).toISOString().slice(0, 10));
+  for (const [i, date] of dates.entries()) assert.ok(head.join(" ").includes(`${dayLabel(date)} ${i + 1}日目`), date);
+
+  const codes: string[] = await app.js(
+    `[...document.querySelectorAll("table.meeting tbody tr")].map((tr) => tr.cells[0].textContent)`,
+  );
+  const names = new Map(readRaw(demo.db, "players").flatMap((g: any) => g.playerList).map((p: any) => [name(p.playerName), p.playerCode]));
+  const rows = await app.cells("table.meeting");
+  const shown = rows.map((row, i) => [names.get(name(codes[i]!)), ...row.slice(3).map((cell) => cell.replace(/\s+/g, " "))]);
+  const expected = [...names.values()]
+    .map((code: any) => {
+      const runs = [...runsOf(code)].filter(([, r]) => r.place === 3 && dates.includes(r.date));
+      const last = runs.map(([race]) => race.split("/")).map(([, date, no]) => `${date}/${no!.padStart(2, "0")}`).sort().at(-1);
+      const of = (date: string) =>
+        runs.filter(([, r]) => r.date === date).map(([race, r]) => `${r.order ?? "?"} ${race.split("/")[2]}R`).join(" ") || "-";
+      return { last, order: Math.min(...runs.filter(([race]) => race.includes(last?.slice(0, 10) ?? "x")).map(([, r]) => r.order ?? 9)), row: [code, ...dates.map(of)] };
+    })
+    .filter((r) => r.last)
+    .sort((a, b) => b.last!.localeCompare(a.last!) || a.order - b.order || a.row[0].localeCompare(b.row[0]));
+  assert.ok(expected.length > 90, `${expected.length} 人`);
+  // 着のない走は、表では事故の名前
+  const plain = shown.map((row, i) => row.map((v, j) => (String(expected[i]?.row[j]).startsWith("?") ? expected[i]!.row[j] : v)));
+  assert.deepEqual(plain, expected.map((r) => r.row));
+
+  // 着順を押すと、そのレースが開く。日付を押すと、その日の一覧が開く
+  const [, no] = shown[0]![3]!.split(" ");
+  assert.equal(no, "12R", "最終日の最後のレースから並ぶ");
+  await app.js(`document.querySelector("table.meeting tbody tr").cells[5].querySelector("button").click()`);
+  await app.until("h3", `${no} `);
+  await app.click("button.toggle", "節のまとめ");
+  await app.click("table.meeting thead button", dayLabel(dates[0]!));
+  await app.until(".content h2", dayLabel(dates[0]!, true));
+  assert.equal(await app.count("table.meeting"), 0);
+  // 出走表も結果も集めていない初日からも、同じ表が開く
+  await app.click("button.toggle", "節のまとめ");
+  await app.until("table.meeting tbody tr");
+  assert.deepEqual(await app.cells("table.meeting"), rows);
+  await openRace(12);
+});
+
 test("近況は、出走表の応答と同じ", async () => {
   const body = readRaw(demo.db, `program/3/${day}/12`);
   const expected = body.playerList.map((p: any) => {
@@ -776,7 +821,7 @@ test("払戻で探すと、1レース1行で、当たった払戻が出る", asy
   await app.until("p", `${expected.size} 件`);
   const shown = (await app.cells("table.lines")).map((r) => [
     `${r[0]!.replace(/\(.*/, "")} ${r[1]} ${r[2]}`,
-    r.at(-1)!.split("\n").map(name),
+    r.at(-1)!.split("\n").map(name).filter((line) => line !== "途中の結果"),
   ]);
   assert.deepEqual(Object.fromEntries(shown), Object.fromEntries(expected));
   await app.click("table.lines tbody tr td");

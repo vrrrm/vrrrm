@@ -7,6 +7,7 @@ import type {
   DayMonth,
   DayRow,
   Imported,
+  MeetingDetail,
   MemoPage,
   OddsHistory,
   PlayerDetail,
@@ -23,11 +24,12 @@ import type {
 export type * from "./generated/app";
 export type * from "./generated/store";
 
-/** 1レース。`raceNo` がなければ、その日の一覧 */
+/** 1レース。`raceNo` がなければ、その日の一覧。`meeting` が真なら、その日を含む節のまとめ */
 export interface RaceRef {
   place: number;
   date: string;
   raceNo?: number;
+  meeting?: boolean;
 }
 
 export const api = {
@@ -40,6 +42,8 @@ export const api = {
   /** 集めはじめたのに、結果がそろっていない日。`oddsGaps` にある日は除く */
   resultGaps: (place: number | null) => invoke<DayRow[]>("result_gaps", { place }),
   day: (place: number, date: string) => invoke<DayDetail | null>("day", { place, date }),
+  /** この日を含む節の、選手ごとの着順 */
+  meeting: (place: number, date: string) => invoke<MeetingDetail | null>("meeting", { place, date }),
   race: (place: number, date: string, raceNo: number) =>
     invoke<RaceDetail | null>("race", { place, date, raceNo }),
   oddsHistory: (place: number, date: string, raceNo: number, bet: string) =>

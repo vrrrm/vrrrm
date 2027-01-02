@@ -61,6 +61,7 @@ fn main() {
             view::odds_gaps,
             view::result_gaps,
             view::day,
+            view::meeting,
             view::race,
             view::open_result_page,
             view::odds_history,

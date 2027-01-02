@@ -1264,6 +1264,84 @@ fn entries_carry_the_finishes_of_this_meeting() {
 }
 
 #[test]
+fn a_meeting_lines_up_every_rider_by_day() {
+    let mut s = store();
+    let view = |s: &Store, d: i8, now: DateTime| {
+        let m = s.meeting(3, day(d), now).unwrap().unwrap();
+        let days: Vec<_> = m.days.iter().map(|d| (d.day.date[8..].to_owned(), d.races.clone())).collect();
+        let riders: Vec<_> = (m.riders.iter())
+            .map(|r| {
+                let runs = r.runs.iter().map(|r| (r.date[8..].to_owned(), r.race_no, r.finish_order));
+                (r.code.clone(), runs.collect::<Vec<_>>())
+            })
+            .collect();
+        (days, riders)
+    };
+    let (one, two) = ("25".to_owned(), "26".to_owned());
+    // 12/25 の 3R は、12/26 の出走表に付いていた過去成績から。並びは 12/26 の 1R の着順
+    let (days, riders) = view(&s, 26, later());
+    assert_eq!(days, [("24".to_owned(), vec![]), (one.clone(), vec![]), (two.clone(), vec![1])]);
+    let order: Vec<_> = riders.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(order, ["0004", "0005", "0007", "0008", "0003", "0006", "0002", "0001"]);
+    assert_eq!(riders[0].1, [(one.clone(), 3, Some(4)), (two.clone(), 1, Some(1))]);
+    assert_eq!(view(&s, 24, later()), (days, riders), "節のどの日から見ても同じ");
+    let m = s.meeting(3, day(26), later()).unwrap().unwrap();
+    let entries = s.race(&key(3, 26, 1)).unwrap().unwrap().entries;
+    for rider in &m.riders {
+        let entry = entries.iter().find(|e| e.player_code == rider.code).unwrap();
+        assert_eq!((&rider.rank, &rider.name), (&entry.rank, &entry.player_name));
+    }
+
+    // 後の番号のレースが先。着のない人は、その組の終わり。1日に2回走れば、両方出す
+    let eleven = key(3, 26, 11);
+    let mut result = fixtures::result(&eleven);
+    result["raceResult"].as_array_mut().unwrap().truncate(3);
+    fixtures::add_accident(&mut result, 0);
+    s.ingest(&Resource::Result(eleven), &result, later()).unwrap();
+    let (days, riders) = view(&s, 26, later());
+    assert_eq!(days[2].1, [1, 11]);
+    let order: Vec<_> = riders.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(order, ["0005", "0007", "0004", "0008", "0003", "0006", "0002", "0001"]);
+    assert_eq!(riders[2].1[1..], [(two.clone(), 1, Some(1)), (two.clone(), 11, None)]);
+
+    // これからの日は出さない
+    assert_eq!(view(&s, 26, morning(24)).0.len(), 2);
+    assert_eq!(view(&s, 26, morning(25)).0.len(), 3);
+    assert_eq!(s.meeting(6, day(26), later()).unwrap(), None);
+    assert!(s.day(3, day(26)).unwrap().unwrap().in_meeting);
+
+    // 期間の中でも、ほかの節の日は入れない。順延で、終わりの日より後になった日は入れる
+    let list = |start: &str, days: &[&str]| {
+        let days: Vec<Value> = days.iter().map(|d| json!({"raceDate": d, "finalRaceNo": 12})).collect();
+        json!([{"placeCode": 3, "periodStartDate": start, "periodEndDate": "2026-12-26", "raceList": days}])
+    };
+    s.ingest(&Resource::HoldRecent(3), &list("2026-12-25", &["2026-12-25"]), later()).unwrap();
+    s.ingest(&Resource::HoldRecent(3), &list("2026-12-24", &["2026-12-27"]), later()).unwrap();
+    let (days, riders) = view(&s, 26, later());
+    assert_eq!(days.iter().map(|d| d.0.as_str()).collect::<Vec<_>>(), ["24", "26", "27"]);
+    assert_eq!(riders[0].1, [(two.clone(), 1, Some(2)), (two, 11, Some(2))]);
+    assert_eq!(view(&s, 25, later()).0, [(one, vec![])]);
+}
+
+#[test]
+fn a_meeting_is_found_from_a_day_never_collected() {
+    let mut s = Store::open_in_memory().unwrap();
+    let race = key(3, 26, 1);
+    s.ingest(&Resource::Program(race), &fixtures::program(&race), later()).unwrap();
+    // 出走表だけでは、いつからの節か分からない
+    assert_eq!(s.meeting(3, day(25), later()).unwrap(), None);
+    assert!(!s.day(3, day(25)).unwrap().unwrap().in_meeting);
+    s.ingest(&Resource::Info(race), &fixtures::info(&race), later()).unwrap();
+    let missed = s.day(3, day(25)).unwrap().unwrap();
+    assert_eq!((missed.day.races, missed.in_meeting), (0, true));
+    let m = s.meeting(3, day(25), later()).unwrap().unwrap();
+    assert_eq!(m.days.iter().map(|d| &d.day.date[8..]).collect::<Vec<_>>(), ["25", "26"]);
+    assert_eq!(m.riders.len(), 8);
+    assert!(m.riders.iter().all(|r| r.runs.len() == 1 && r.runs[0].date == "2026-12-25"));
+    assert_eq!(s.meeting(3, day(23), later()).unwrap(), None, "期間の外");
+}
+
+#[test]
 fn entries_carry_the_form_of_that_day() {
     let mut s = store();
     let race = key(3, 26, 1);

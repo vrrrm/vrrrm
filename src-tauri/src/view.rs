@@ -4,8 +4,8 @@ use crate::clock;
 use crate::state::{Answer, AppState, site};
 use jiff::civil::Date;
 use store::{
-    BetType, Comparison, DayDetail, DayMonth, DayRow, MemoPage, OddsHistory, PlayerDetail, PlayerPage,
-    RaceDetail, RaceKey, RacePage, RunFilter, SearchChoices, SearchPage, SearchQuery, TodayView,
+    BetType, Comparison, DayDetail, DayMonth, DayRow, MeetingDetail, MemoPage, OddsHistory, PlayerDetail,
+    PlayerPage, RaceDetail, RaceKey, RacePage, RunFilter, SearchChoices, SearchPage, SearchQuery, TodayView,
 };
 use tauri::State;
 
@@ -54,6 +54,13 @@ pub fn result_gaps(state: State<'_, AppState>, place: Option<i64>) -> Answer<Vec
 pub fn day(state: State<'_, AppState>, place: i64, date: String) -> Answer<Option<DayDetail>> {
     let date = read_date(&date)?;
     state.with_store(|s| s.day(place, date))
+}
+
+/// この日を含む節の、選手ごとの着順
+#[tauri::command(async)]
+pub fn meeting(state: State<'_, AppState>, place: i64, date: String) -> Answer<Option<MeetingDetail>> {
+    let date = read_date(&date)?;
+    state.with_store(|s| s.meeting(place, date, clock::now()))
 }
 
 #[tauri::command(async)]

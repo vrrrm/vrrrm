@@ -505,6 +505,11 @@ thead th {
   background: var(--raised);
 }
 
+/* 節のまとめ。1日に2回走った選手は、横に並べる */
+.meeting .run + .run {
+  margin-left: 0.8rem;
+}
+
 /* 見出しが2段の表。8行しかないので、見出しは固定しない */
 .grouped thead th {
   position: static;
