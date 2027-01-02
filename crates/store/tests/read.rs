@@ -659,6 +659,10 @@ fn runs_not_collected_as_races_are_found_from_the_newest() {
     fixtures::make_partial(&mut partial);
     s.ingest(&Resource::Result(key(3, 25, 3)), &partial, day(25).at(16, 0, 0, 0)).unwrap();
     assert_eq!(missing(&s, all()), [key(3, 25, 3), old]);
+    // 当日に取ったきりでも、その選手が載っていれば集めてある
+    let whole = fixtures::result(&key(3, 25, 3));
+    s.ingest(&Resource::Result(key(3, 25, 3)), &whole, day(25).at(17, 0, 0, 0)).unwrap();
+    assert_eq!(missing(&s, all()), [old]);
     s.ingest(&Resource::Result(key(3, 25, 3)), &body, later()).unwrap();
     assert_eq!(missing(&s, all()), [old]);
     // 公式サイトにもうないと確かめたら、もう数えない
@@ -1176,6 +1180,9 @@ fn days_with_missing_results_are_listed_until_they_are_complete() {
     assert_eq!(list(&s, None, month_later), [row("12-26", 10, 1)]);
     result(&mut s, 12, &partial, later());
     assert_eq!(list(&s, None, later()), [], "開催日より後に取ったものは、それで確定");
+    let gone = key(3, 26, 11);
+    s.ingest(&Resource::Program(gone), &fixtures::program(&gone), later()).unwrap();
+    assert_eq!(list(&s, None, later()), [], "もう出てこないと分かった結果は、待たない");
     // 戦績から1レースだけ集めた日は、手を付けていないレースがあっても入れない
     let old = RaceKey::new(3, date(2026, 11, 2), 5).unwrap();
     s.ingest(&Resource::Info(old), &fixtures::info(&old), later()).unwrap();
