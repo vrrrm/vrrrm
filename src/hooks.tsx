@@ -1,5 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { api, type CollectorStatus, type RaceRef } from "./api";
+import { go, START, step, type Trail, type View, viewOf } from "./trail";
 
 interface Shared {
   status: CollectorStatus | null;
@@ -56,21 +67,18 @@ export function useShared(): Shared {
   return shared;
 }
 
-/** 1人の選手。`rival` があれば、その選手と比べる */
-export interface PlayerRef {
-  code: string;
-  rival?: string;
-}
-
 interface Links {
   openRace: (race: RaceRef) => void;
   openPlayer: (code: string, rival?: string) => void;
+  /** 開催の一覧を開く。選んでいた開催は変えない */
+  openDays: () => void;
   openCollect: () => void;
 }
 
 export const LinksContext = createContext<Links>({
   openRace: () => {},
   openPlayer: () => {},
+  openDays: () => {},
   openCollect: () => {},
 });
 
@@ -105,6 +113,97 @@ export function useQuery<T>(
     // load は key から決まるので、key だけを見る
   }, [key, revision]);
   return state && key !== null && (keep || state.key === key) ? state : {};
+}
+
+/** 見えている画面の、縦に動く部分 */
+function scroller(): Element | undefined {
+  const main = [...document.querySelectorAll("main")].find((e) => e.checkVisibility());
+  return main?.querySelector(".content") ?? main;
+}
+
+/** 戻った画面の中身が届くまでの間。届くたびに高さが変わるので、その間は位置を合わせ続ける */
+const SETTLE_MS = 1000;
+const TOUCHES = ["wheel", "pointerdown", "keydown"] as const;
+
+/** 前に見ていた位置に戻す。人が動かし始めたら、やめる */
+function keepAt(top: number): () => void {
+  const end = performance.now() + SETTLE_MS;
+  let frame = 0;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    for (const type of TOUCHES) window.removeEventListener(type, stop, true);
+  };
+  const hold = () => {
+    const box = scroller();
+    if (box && Math.abs(box.scrollTop - top) >= 1) box.scrollTop = top;
+    if (performance.now() < end) frame = requestAnimationFrame(hold);
+    else stop();
+  };
+  for (const type of TOUCHES) window.addEventListener(type, stop, true);
+  hold();
+  return stop;
+}
+
+/** マウスの横にある「戻る」と「進む」のボタン */
+const SIDE_BUTTONS = new Map<number, -1 | 1>([
+  [3, -1],
+  [4, 1],
+]);
+
+/** 今の画面と、移る、戻る、進むの操作。Alt+← →と、マウスの横のボタンでも動く */
+export function useTrail() {
+  const [trail, setTrail] = useState(START);
+  const view = viewOf(trail);
+  const latest = useRef(trail);
+  /** 画面ごとの、離れたときの位置 */
+  const tops = useRef(new WeakMap<View, number>());
+  const returned = useRef(false);
+
+  const move = useCallback((next: Trail, back: boolean) => {
+    if (next === latest.current) return;
+    // 書きかけのメモは、欄を離れると保存される
+    if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
+    tops.current.set(viewOf(latest.current), scroller()?.scrollTop ?? 0);
+    returned.current = back;
+    latest.current = next;
+    setTrail(next);
+  }, []);
+  const open = useCallback((change: Partial<View>) => move(go(latest.current, change), false), [move]);
+  const turn = useCallback(
+    (by: -1 | 1) => {
+      if (!document.querySelector("dialog[open]")) move(step(latest.current, by), true);
+    },
+    [move],
+  );
+
+  useEffect(() => {
+    if (!returned.current) return;
+    returned.current = false;
+    return keepAt(tops.current.get(view) ?? 0);
+  }, [view]);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : undefined;
+      if (!by || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      turn(by);
+    };
+    const mouse = (e: MouseEvent) => {
+      const by = SIDE_BUTTONS.get(e.button);
+      if (!by) return;
+      e.preventDefault();
+      turn(by);
+    };
+    window.addEventListener("keydown", key);
+    window.addEventListener("mouseup", mouse);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("mouseup", mouse);
+    };
+  }, [turn]);
+
+  return { view, open, turn, canBack: trail.at > 0, canForward: trail.at < trail.views.length - 1 };
 }
 
 /** 矢印キーを、もともと使う場所。チェックの欄は使わない */

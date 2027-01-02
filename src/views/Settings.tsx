@@ -6,7 +6,7 @@ import { importLabel } from "../format";
 import { useQuery, useShared } from "../hooks";
 import DataBackup from "./DataBackup";
 
-export default function Settings({ version }: { version: ReactNode }) {
+export default function Settings({ textSize, version }: { textSize: ReactNode; version: ReactNode }) {
   const { touch } = useShared();
   const { data, error: failure } = useQuery("settings", api.settings);
   /** 押してから保存が終わるまでの分も含めた、今の値 */
@@ -29,6 +29,8 @@ export default function Settings({ version }: { version: ReactNode }) {
     <section className="narrow">
       <h2>設定</h2>
       <ErrorText>{error ?? failure}</ErrorText>
+
+      {textSize}
 
       <h3>集めるデータ</h3>
       <label className="check">

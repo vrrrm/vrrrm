@@ -497,6 +497,25 @@ fn real_responses_are_readable() {
 }
 
 #[test]
+fn the_text_size_is_remembered_if_it_can_be_chosen() {
+    let db = TempDb::new("text-size");
+    let store = db.open();
+    let size = || store.text_size().unwrap();
+    assert_eq!(size().percent, 100);
+    assert!(size().choices.is_sorted() && size().choices.contains(&100));
+    for percent in size().choices {
+        assert!(store.set_text_size(percent).unwrap());
+        assert_eq!(size().percent, percent);
+    }
+    let last = size().percent;
+    assert!(!store.set_text_size(0).unwrap());
+    assert_eq!(size().percent, last, "選べない大きさでは変えない");
+    // 選べる大きさを、後の版で変えたとき
+    db.peek().execute("UPDATE settings SET value = '5000' WHERE key = 'text_size'", []).unwrap();
+    assert_eq!(size().percent, 100);
+}
+
+#[test]
 fn settings_have_defaults_and_can_be_changed() {
     let store = Store::open_in_memory().unwrap();
     let read = |s: &Store| (s.keeps_predictions().unwrap(), s.checks_updates().unwrap());

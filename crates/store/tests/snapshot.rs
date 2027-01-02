@@ -154,10 +154,12 @@ fn a_halted_collector_stays_halted() {
     s.set_halt_reason(None).unwrap();
     s.set_hold_until(at(29, 9)).unwrap();
     s.set_keeps_predictions(true).unwrap();
+    s.set_text_size(150).unwrap();
     s.plan_restore(&backup, &staged).unwrap();
     s.restore(&staged, &dir.at("kept.db")).unwrap();
     assert_eq!((s.halt_reason().unwrap(), s.hold_until().unwrap()), (None, Some(at(29, 9))));
     assert!(!s.keeps_predictions().unwrap(), "画面で選ぶ設定は、控えの時点に戻る");
+    assert_eq!(s.text_size().unwrap().percent, 150, "文字の大きさは、この PC の画面に合わせたまま");
 }
 
 #[test]

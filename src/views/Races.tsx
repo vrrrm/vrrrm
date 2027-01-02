@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, type DayDetail, type DayRow, type RaceRef } from "../api";
+import { useCallback, useRef, useState } from "react";
+import { api, type DayDetail, type DayRow, type OddsGaps as OddsGapList, type RaceRef } from "../api";
 import { CollectButton, ErrorText, FetchButton } from "../components";
 import {
   dayLabel,
@@ -14,8 +14,9 @@ import {
 } from "../format";
 import { useArrows, useQuery, useShared } from "../hooks";
 import RaceLines from "../RaceLines";
+import { FirstSteps, useNothingYet } from "./FirstSteps";
 import Meeting from "./Meeting";
-import RacePane from "./RacePane";
+import RacePane, { toTitle } from "./RacePane";
 
 interface Props {
   race: RaceRef | null;
@@ -30,6 +31,7 @@ export default function Races({ race, onSelect }: Props) {
   /** 一覧で探す日 */
   const [target, setTarget] = useState("");
   const { data: months, error } = useQuery(`months/${place}`, () => api.dayMonths(place), { revision, keep: true });
+  const nothing = useNothingYet();
   const isOpen = (month: string) =>
     toggled[month] ?? (month === months?.[0]?.month || month === race?.date.slice(0, 7));
   const found = months?.some((m) => m.dates.includes(target));
@@ -67,8 +69,7 @@ export default function Races({ race, onSelect }: Props) {
           </div>
         </details>
         <ErrorText>{error}</ErrorText>
-        <OddsGaps place={place} race={race} onSelect={onSelect} />
-        <ResultGaps place={place} race={race} onSelect={onSelect} />
+        <Gaps place={place} race={race} onSelect={onSelect} />
         {months?.length === 0 && (
           <p className="muted">
             まだ開催がありません。「最近の開催の一覧を取る」か「データ収集」から集めてください。
@@ -104,6 +105,8 @@ export default function Races({ race, onSelect }: Props) {
       <div className="content">
         {race ? (
           <DayPane race={race} onSelect={onSelect} />
+        ) : nothing ? (
+          <FirstSteps />
         ) : (
           <p className="muted">左の一覧から開催日を選んでください。</p>
         )}
@@ -153,24 +156,58 @@ const GAPS = 5;
 /** 1度に集める日数。1日に送れる数を使い切ると、その日のレースも取れなくなるので、半分までにする */
 const BULK = 20;
 
-/** オッズは後から取れなくなるかもしれないので、まだ集めていない日と欠けている日を、一覧の先頭にも出す */
-function OddsGaps({ place, ...list }: { place: number | null } & ListProps) {
+/**
+ * オッズか結果の足りない日。開催の一覧より上に出す。
+ * 並べると、集めた開催が画面の外に押し出されるので、畳んで日の数だけにもできる
+ */
+function Gaps({ place, ...list }: { place: number | null } & ListProps) {
   const { revision, touch } = useShared();
   const [failed, setFailed] = useState<string | null>(null);
-  const { data, error } = useQuery(`gaps/${place}`, () => api.oddsGaps(place), { revision, keep: true });
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data || data.days.length + data.older === 0) return null;
-  const { within, choices, days, older } = data;
-  const change = (value: string) => {
+  const { data: odds, error } = useQuery(`gaps/${place}`, () => api.oddsGaps(place), { revision, keep: true });
+  const { data: results, error: resultError } = useQuery(`results/${place}`, () => api.resultGaps(place), {
+    revision,
+    keep: true,
+  });
+  if (error ?? resultError) return <ErrorText>{error ?? resultError}</ErrorText>;
+  if (!odds || !results) return null;
+  const hasOdds = odds.days.length + odds.older > 0;
+  if (!hasOdds && results.length === 0) return null;
+  const counts = [hasOdds && `オッズ ${odds.days.length} 日`, results.length > 0 && `結果 ${results.length} 日`];
+  const change = (save: Promise<void>) => {
     setFailed(null);
-    api.setGapDays(value === "" ? null : Number(value)).then(touch, (e) => setFailed(String(e)));
+    save.then(touch, (e) => setFailed(String(e)));
   };
   return (
-    <div className="gaps missing-odds">
+    <div className="gaps">
+      <button type="button" className="month" aria-expanded={odds.open} onClick={() => change(api.setGapsOpen(!odds.open))}>
+        足りない日 <small>{counts.filter(Boolean).join("、")}</small>
+      </button>
+      <ErrorText>{failed}</ErrorText>
+      {odds.open && hasOdds && (
+        <OddsGaps {...list} place={place} gaps={odds} onWithin={(days) => change(api.setGapDays(days))} />
+      )}
+      {odds.open && results.length > 0 && <ResultGaps {...list} days={results} />}
+    </div>
+  );
+}
+
+interface OddsGapProps extends ListProps {
+  place: number | null;
+  gaps: OddsGapList;
+  onWithin: (days: number | null) => void;
+}
+
+/** オッズは後から取れなくなるかもしれないので、まだ集めていない日と欠けている日を並べる */
+function OddsGaps({ place, gaps: { within, choices, days, older }, onWithin, ...list }: OddsGapProps) {
+  return (
+    <div className="missing-odds">
       <h3 className="date">オッズが足りない日 {days.length} 日(古い順)</h3>
       <label className="row">
         並べる範囲{" "}
-        <select value={within ?? ""} onChange={(e) => change(e.target.value)}>
+        <select
+          value={within ?? ""}
+          onChange={(e) => onWithin(e.target.value === "" ? null : Number(e.target.value))}
+        >
           {choices.map((n) => (
             <option key={n} value={n}>
               {n} 日前まで
@@ -179,7 +216,6 @@ function OddsGaps({ place, ...list }: { place: number | null } & ListProps) {
           <option value="">見つかったすべて</option>
         </select>
       </label>
-      <ErrorText>{failed}</ErrorText>
       <p className="muted">
         {older > 0 && `これより前にも ${older} 日あります。`}
         {days.length > 0 &&
@@ -198,17 +234,13 @@ function OddsGaps({ place, ...list }: { place: number | null } & ListProps) {
 }
 
 /** 結果が途中のままの日は、月を畳むと見えないので、ここに出す。後からでも取れるので、まとめて集めるボタンは置かない */
-function ResultGaps({ place, ...list }: { place: number | null } & ListProps) {
-  const { revision } = useShared();
-  const { data, error } = useQuery(`results/${place}`, () => api.resultGaps(place), { revision, keep: true });
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data?.length) return null;
+function ResultGaps({ days, ...list }: { days: DayRow[] } & ListProps) {
   return (
-    <div className="gaps">
-      <h3 className="date">結果が足りない日 {data.length} 日</h3>
+    <>
+      <h3 className="date">結果が足りない日 {days.length} 日</h3>
       <p className="muted">途中の結果のままか、まだ結果のないレースがあります。日を開くと、足りない分を集められます。</p>
-      <GapDays {...list} days={data} fewer="新しい日だけにする" label={(d) => `結果 ${d.results}/${d.races}R`} />
-    </div>
+      <GapDays {...list} days={days} fewer="新しい日だけにする" label={(d) => `結果 ${d.results}/${d.races}R`} />
+    </>
   );
 }
 
@@ -278,6 +310,14 @@ function DayButton({ day: d, current, onClick }: { day: DayRow; current: boolean
 function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) => void }) {
   const { revision } = useShared();
   const [bet, setBet] = useState("tns");
+  /** 開いているレースの中の見出し */
+  const [titles, setTitles] = useState<string[]>([]);
+  const changeTitles = useCallback(
+    // 中身を読み直すたびに届くので、同じなら描き直さない
+    (next: string[]) => setTitles((now) => (now.join("/") === next.join("/") ? now : next)),
+    [],
+  );
+  const bar = useRef<HTMLDivElement>(null);
   const { data, error } = useQuery(`${race.place}/${race.date}`, () => api.day(race.place, race.date), { revision });
   const { raceNo } = race;
   const at = data?.races.findIndex((r) => r.raceNo === raceNo) ?? -1;
@@ -322,40 +362,58 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
       {data === null && <p>この日のデータはありません。</p>}
       {data && <CollectDay {...data} />}
       {/* 節のまとめは長いので、レースの並びの代わりに、表の見出しを固定する */}
-      <div className={race.meeting ? "chips" : "chips races"}>
-        <button type="button" disabled={before === undefined} title="← キーでも移れます" onClick={() => open(before)}>
-          ← 前のレース
-        </button>
-        {!!data?.races.length && (
-          <button
-            type="button"
-            aria-current={(raceNo === undefined && !race.meeting) || undefined}
-            title="この日の結果を1つの表で見る"
-            onClick={() => onSelect({ place: race.place, date: race.date })}
-          >
-            一覧
+      <div className={race.meeting ? undefined : "bar"} ref={bar}>
+        <div className="chips races">
+          <button type="button" disabled={before === undefined} title="← キーでも移れます" onClick={() => open(before)}>
+            ← 前のレース
           </button>
+          {!!data?.races.length && (
+            <button
+              type="button"
+              aria-current={(raceNo === undefined && !race.meeting) || undefined}
+              title="この日の結果を1つの表で見る"
+              onClick={() => onSelect({ place: race.place, date: race.date })}
+            >
+              一覧
+            </button>
+          )}
+          {data?.races.map((r) => (
+            <button
+              key={r.raceNo}
+              type="button"
+              aria-current={r.raceNo === raceNo || undefined}
+              title={[r.startTime, r.raceName, r.hasMemo && "(メモあり)"].filter(Boolean).join(" ")}
+              onClick={() => open(r.raceNo)}
+            >
+              {r.raceNo}R
+              {r.hasMemo && <span className="memo-mark" role="img" aria-label="メモあり" />}
+            </button>
+          ))}
+          <button type="button" disabled={after === undefined} title="→ キーでも移れます" onClick={() => open(after)}>
+            次のレース →
+          </button>
+        </div>
+        {raceNo !== undefined && titles.length > 0 && (
+          <nav className="titles" aria-label="このレースの中の移動">
+            {titles.map((title) => (
+              <button key={title} type="button" className="link" onClick={() => toTitle(bar.current, title)}>
+                {title}
+              </button>
+            ))}
+          </nav>
         )}
-        {data?.races.map((r) => (
-          <button
-            key={r.raceNo}
-            type="button"
-            aria-current={r.raceNo === raceNo || undefined}
-            title={[r.startTime, r.raceName, r.hasMemo && "(メモあり)"].filter(Boolean).join(" ")}
-            onClick={() => open(r.raceNo)}
-          >
-            {r.raceNo}R
-            {r.hasMemo && <span className="memo-mark" role="img" aria-label="メモあり" />}
-          </button>
-        ))}
-        <button type="button" disabled={after === undefined} title="→ キーでも移れます" onClick={() => open(after)}>
-          次のレース →
-        </button>
       </div>
       {race.meeting && <Meeting race={race} onSelect={onSelect} />}
       {!!data?.races.length && raceNo === undefined && !race.meeting && <RaceLines rows={data.races} onOpen={onSelect} />}
       {data && raceNo !== undefined && (
-        <RacePane place={race.place} date={race.date} raceNo={raceNo} tab={bet} onTab={setBet} />
+        <RacePane
+          place={race.place}
+          date={race.date}
+          raceNo={raceNo}
+          tab={bet}
+          onTab={setBet}
+          onTitles={changeTitles}
+        />
       )}
     </>
   );

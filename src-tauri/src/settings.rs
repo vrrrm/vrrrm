@@ -2,7 +2,8 @@
 
 use crate::state::{Answer, AppState};
 use serde::Serialize;
-use tauri::State;
+use store::TextSize;
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "app.ts"))]
@@ -34,6 +35,42 @@ pub fn set_gap_days(state: State<'_, AppState>, within: Option<i64>) -> Answer<(
     } else {
         Err("この日数は選べません".to_owned())
     }
+}
+
+/// オッズや結果が足りない日の並びを、開いておくか
+#[tauri::command(async)]
+pub fn set_gaps_open(state: State<'_, AppState>, open: bool) -> Answer<()> {
+    state.with_store(|s| s.set_gaps_open(open))
+}
+
+#[tauri::command(async)]
+pub fn text_size(state: State<'_, AppState>) -> Answer<TextSize> {
+    state.with_store(|s| s.text_size())
+}
+
+#[tauri::command(async)]
+pub fn set_text_size(app: AppHandle, state: State<'_, AppState>, percent: i64) -> Answer<()> {
+    if !state.with_store(|s| s.set_text_size(percent))? {
+        return Err("この大きさは選べません".to_owned());
+    }
+    resize_text(&app, percent)
+}
+
+/// 覚えてある文字の大きさで開く。読めなければ、初めの大きさのままにする
+pub fn restore_text_size(app: &AppHandle) {
+    if let Ok(size) = app.state::<AppState>().with_store(|s| s.text_size()) {
+        let _ = resize_text(app, size.percent);
+    }
+}
+
+/// ブラウザの拡大と同じで、文字だけでなく、表やグラフも一緒に変わる
+fn resize_text(app: &AppHandle, percent: i64) -> Answer<()> {
+    for window in app.webview_windows().values() {
+        window
+            .set_zoom(percent as f64 / 100.0)
+            .map_err(|e| format!("文字の大きさを変えられませんでした。{e}"))?;
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]

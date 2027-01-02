@@ -1,13 +1,15 @@
 import { useContext } from "react";
 import { AlertErrors, Deadline, useAlerts } from "../alerts";
-import { api, type AlertRow, type ComingRow, type FavoriteRun, type LiveMeeting } from "../api";
+import { api, type AlertRow, type ComingRow, type DayRow, type FavoriteRun, type LiveMeeting } from "../api";
 import { Car, ErrorText, FetchButton, PlayerLink } from "../components";
-import { dayLabel, finishLabel, meetingName, placeName, timeLabel } from "../format";
+import { dayLabel, finishLabel, meetingName, placeName, progressLabel, timeLabel } from "../format";
 import { LinksContext, useQuery, useShared } from "../hooks";
+import { useNothingYet, Welcome } from "./FirstSteps";
 
 export default function Today() {
   const { revision } = useShared();
   const { now } = useAlerts();
+  const nothing = useNothingYet();
   // 発走したら次のレースに替わるように、1分ごとに読み直す
   const { data, error } = useQuery("today", api.today, { revision: `${revision}/${now.slice(0, 16)}` });
   return (
@@ -23,6 +25,7 @@ export default function Today() {
       </div>
       <ErrorText>{error}</ErrorText>
       <AlertErrors />
+      {nothing && <Welcome />}
       {data?.meetings.length === 0 && (
         <p>{data.checkedAt ? "本日の開催はありません。" : "「公式サイトで確認」を押すと、本日の開催を取ります。"}</p>
       )}
@@ -34,6 +37,7 @@ export default function Today() {
       <ChosenRaces />
       {data?.favorites && <Favorites runs={data.favorites} today={data.date} />}
       {data && data.tomorrow.length + data.next.length > 0 && <Coming tomorrow={data.tomorrow} next={data.next} />}
+      {!!data?.recent.length && <Recent days={data.recent} />}
     </section>
   );
 }
@@ -145,6 +149,49 @@ function Favorites({ runs, today }: { runs: FavoriteRun[]; today: string }) {
           </tbody>
         </table>
       )}
+    </>
+  );
+}
+
+/** 集めてある、昨日までの開催。今日の分を確かめる前でも、見返すものがすぐに開ける */
+function Recent({ days }: { days: DayRow[] }) {
+  const { openRace, openDays } = useContext(LinksContext);
+  return (
+    <>
+      <h3>集めてある最近の開催</h3>
+      <table className="recent">
+        <thead>
+          <tr>
+            <th>日付</th>
+            <th>場</th>
+            <th>開催</th>
+            <th>レース</th>
+          </tr>
+        </thead>
+        <tbody>
+          {days.map((d) => (
+            <tr key={`${d.place}/${d.date}`}>
+              <td>
+                <button type="button" className="link" onClick={() => openRace({ place: d.place, date: d.date })}>
+                  {dayLabel(d.date, true)}
+                </button>
+              </td>
+              <td>{placeName(d.place)}</td>
+              <td title={d.title ?? undefined}>
+                {[...new Set([d.gradeName, d.title && meetingName(d.title)]), d.dayNo && `${d.dayNo}日目`]
+                  .filter(Boolean)
+                  .join(" / ")}
+              </td>
+              <td>{progressLabel(d)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        <button type="button" onClick={openDays}>
+          開催の一覧を開く
+        </button>
+      </p>
     </>
   );
 }

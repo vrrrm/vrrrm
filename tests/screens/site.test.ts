@@ -1,5 +1,8 @@
 // ボタンを押して送り、返ってきた内容で画面が変わるところまでを確かめる。相手は PC の中の偽のサイトで、公式サイトには送らない
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { after, afterEach, before, test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { makeDemo, openApp, readAll, readRaw, removeDemo, type App } from "./app.ts";
@@ -89,4 +92,50 @@ test("全場の期間を選ぶと、出ていた件数だけを送る", async ()
   ].toSorted());
   assert.ok(opened.sent.every((s) => !s.body || s.body.raceDate === dayBefore(2)));
   assert.deepEqual(opened.app.errors, []);
+});
+
+test("入れた直後は、案内のとおりに押すだけで、最初の1日分が集まる", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vrrrm-first-"));
+  const date = dayBefore(1);
+  // 早く終わるように、昨日の伊勢崎が 1R だけだったことにする
+  const recent = [{ ...readRaw(demo.db, "hold/recent/3")[0], raceList: [{ raceDate: date, finalRaceNo: 1 }] }];
+  const KINDS: Record<string, string> = { OtherRaceInfo: "info", Program: "program", RaceResult: "result", Odds: "odds" };
+  site = await openSite(({ path, body }) => {
+    if (path.endsWith("/Hold/Recent")) return body.placeCode === 3 ? recent : undefined;
+    const kind = KINDS[path.split("/").at(-1)!];
+    const answer = kind && readRaw(demo.db, `${kind}/${body.placeCode}/${body.raceDate}/${body.raceNo}`);
+    return kind === "info" ? { ...answer, finalRaceNo: 1 } : answer;
+  });
+  try {
+    const first = (app = await openApp({ dir, db: path.join(dir, "first.db") }, { site: site.url }));
+    await first.until("article.card.first", "まだレースを集めていません。");
+    assert.equal(await first.count("table.recent"), 0);
+    await first.click("article.card.first button", "1日分を集めてみる");
+    await first.until("article.card.first h3", "最初の1日分を集める");
+    assert.equal(site.sent.length, 0, "開いただけでは送らない");
+    await first.click("article.card.first button", "伊勢崎");
+    await first.click("aside button.item", "未収集");
+    await first.click(".content button", "この日の足りない分を集める");
+    await first.until("table.lines td", "1R", 60_000);
+    // 結果の後にオッズが届くと、足りないものがなくなる
+    for (const end = Date.now() + 30_000; Date.now() < end && (await first.count(".content button", "足りない分")); ) {
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    assert.equal(await first.count(".content button", "足りない分"), 0, await first.text(".content"));
+    assert.deepEqual(site.sent.map((s) => s.path).toSorted(), [
+      "/race_info/",
+      "/race_info/Odds",
+      "/race_info/OtherRaceInfo",
+      "/race_info/Program",
+      "/race_info/RaceResult",
+      "/race_info/XML/Hold/Recent",
+    ]);
+    await first.click("button.tab", "本日の開催");
+    await first.until("table.recent td", "伊勢崎");
+    assert.equal(await first.count("article.card.first"), 0);
+    assert.deepEqual(first.errors, []);
+  } finally {
+    await stop();
+    removeDemo(dir);
+  }
 });

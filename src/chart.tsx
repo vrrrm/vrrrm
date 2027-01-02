@@ -23,7 +23,7 @@ export function pointerAt(e: PointerEvent<SVGSVGElement>, width: number) {
 
 export const clamp = (n: number, max: number) => Math.min(max, Math.max(0, n));
 
-/** 矢印キーを、横と縦の移動にする。ほかのキーは `null` */
+/** 矢印キーを、横と縦の移動にする。ほかのキーと、画面を戻る Alt+← などは `null` */
 export function arrowKey(e: KeyboardEvent): { dx: number; dy: number } | null {
   const move = {
     ArrowLeft: { dx: -1, dy: 0 },
@@ -31,7 +31,7 @@ export function arrowKey(e: KeyboardEvent): { dx: number; dy: number } | null {
     ArrowUp: { dx: 0, dy: -1 },
     ArrowDown: { dx: 0, dy: 1 },
   }[e.key];
-  if (!move) return null;
+  if (!move || e.altKey) return null;
   e.preventDefault();
   return move;
 }

@@ -50,6 +50,7 @@ fn main() {
         .setup(|app| {
             window::show(app);
             app.manage(AppState::open(&database_path(app)?));
+            settings::restore_text_size(app.handle());
             alert::start(app.handle().clone());
             update::sweep(app.handle());
             Ok(())
@@ -109,6 +110,9 @@ fn main() {
             settings::set_keep_predictions,
             settings::set_check_updates,
             settings::set_gap_days,
+            settings::set_gaps_open,
+            settings::text_size,
+            settings::set_text_size,
             about::licenses,
             update::app_info,
             update::update_check,

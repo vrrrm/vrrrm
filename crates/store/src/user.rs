@@ -4,9 +4,26 @@ use crate::{Store, StoreError, clock::stamp};
 use jiff::civil::DateTime;
 use parse::RaceKey;
 use rusqlite::{OptionalExtension, ToSql};
+use serde::Serialize;
 
 const KEEP_PREDICTIONS: &str = "keep_predictions";
 const CHECK_UPDATES: &str = "check_updates";
+/// 画面に合わせて選ぶものなので、控えから戻しても変えない
+pub(crate) const TEXT_SIZE: &str = "text_size";
+
+/// 選べる文字の大きさ。初めの大きさに対する % で、小さい順
+const TEXT_SIZES: [i64; 7] = [80, 90, 100, 110, 125, 150, 175];
+const NORMAL_SIZE: i64 = 100;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct TextSize {
+    /// 初めの大きさに対する %
+    pub percent: i64,
+    /// 選べる大きさ。小さい順
+    pub choices: Vec<i64>,
+}
 
 impl Store {
     pub fn set_favorite(&self, player_code: &str, on: bool, now: DateTime) -> Result<(), StoreError> {
@@ -87,6 +104,22 @@ impl Store {
 
     pub fn set_checks_updates(&self, check: bool) -> Result<(), StoreError> {
         self.set_setting(CHECK_UPDATES, Some(if check { "1" } else { "0" }))
+    }
+
+    /// 画面全体の、文字の大きさ
+    pub fn text_size(&self) -> Result<TextSize, StoreError> {
+        let saved = self.setting(TEXT_SIZE)?.and_then(|v| v.parse().ok());
+        let percent = saved.filter(|p| TEXT_SIZES.contains(p)).unwrap_or(NORMAL_SIZE);
+        Ok(TextSize { percent, choices: TEXT_SIZES.to_vec() })
+    }
+
+    /// 選べない大きさなら、変えずに偽を返す
+    pub fn set_text_size(&self, percent: i64) -> Result<bool, StoreError> {
+        let known = TEXT_SIZES.contains(&percent);
+        if known {
+            self.set_setting(TEXT_SIZE, Some(&percent.to_string()))?;
+        }
+        Ok(known)
     }
 
     pub(crate) fn setting(&self, key: &str) -> Result<Option<String>, StoreError> {

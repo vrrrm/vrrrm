@@ -11,6 +11,7 @@ import {
   readAll,
   readRaw,
   removeDemo,
+  SIZE,
   yesterday,
   type App,
 } from "./app.ts";
@@ -155,6 +156,31 @@ test("お気に入りの選手が乗るレースと、これからの開催が�
   assert.equal(coming.length, tomorrow.length + next.length);
 });
 
+test("集めてある最近の開催が、本日の開催の下に新しい順に並ぶ", async () => {
+  const collected = new Map<string, Set<string>>();
+  for (const [resource] of [...readAll(demo.db, "program/%"), ...readAll(demo.db, "result/%")]) {
+    const [, place, date, no] = resource.split("/") as [string, string, string, string];
+    if (date > day) continue;
+    const key = `${date}/${place}`;
+    collected.set(key, (collected.get(key) ?? new Set()).add(no));
+  }
+  const newest = [...collected.keys()].sort((a, b) => (a.slice(0, 10) === b.slice(0, 10) ? a.localeCompare(b) : b.localeCompare(a)));
+  assert.ok(newest.length > 2);
+  await app.click("button.tab", "本日の開催");
+  await app.until("table.recent");
+  const rows = await app.cells("table.recent");
+  assert.deepEqual(
+    rows.map(([date, place]) => [date, place]),
+    newest.slice(0, 5).map((key) => [dayLabel(key.slice(0, 10), true), PLACES.get(Number(key.slice(11)))]),
+  );
+  assert.equal(await app.count("article.card.first"), 0, "集めてあれば、はじめの案内は出さない");
+  await app.click("table.recent button", dayLabel(day, true));
+  await app.until(".content h2", `伊勢崎 ${dayLabel(day, true)}`);
+  await app.click("button.tab", "本日の開催");
+  await app.click("button", "開催の一覧を開く");
+  await app.until("aside h2", "開催一覧");
+});
+
 test("1日の結果の表は、保存した応答と同じで、行を押すとそのレースが開く", async () => {
   await openDay(app, day);
   await app.until(".chips button[aria-current]", "一覧");
@@ -213,7 +239,7 @@ test("開催は月ごとに畳まれ、日付で移れる", async () => {
 
   await openDay(app, day);
   const headings = (): Promise<[string, string][]> =>
-    app.js(`[...document.querySelectorAll("aside button.month")].map((b) => [b.textContent, b.ariaExpanded])`);
+    app.js(`[...document.querySelectorAll("aside button.month:not(.gaps *)")].map((b) => [b.textContent, b.ariaExpanded])`);
   // いちばん新しい月と、開いている開催の月だけが開いている
   const open = new Set([months[0], day.slice(0, 7)]);
   assert.deepEqual(
@@ -446,6 +472,160 @@ test("レースを前後に移っても、選んだ賭式と見ている部分�
   await app.until(".races button:disabled", "前のレース");
 });
 
+const visible = (selector: string) => `[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.checkVisibility())`;
+
+test("レースの中の見出しへ、どれでもすぐに移れる", async () => {
+  await openRace(12);
+  const titles: string[] = await app.js(`${visible(".race h4, .race figcaption")}.map((e) => e.textContent)`);
+  for (const title of ["結果", "周回ごとの順位", "払戻金", "オッズ", "近況", "メモ"]) assert.ok(titles.includes(title), title);
+  assert.deepEqual(await app.js(`${visible(".titles button")}.map((e) => e.textContent)`), titles);
+  /** 見出しの、固定した並びの下端からの距離と、画面の下端までの距離 */
+  const place = (title: string): Promise<[number, number, number]> =>
+    app.js(`(() => {
+      const content = ${visible(".content")}[0], box = content.getBoundingClientRect();
+      const title = ${visible(".race h4, .race figcaption")}.find((e) => e.textContent === ${JSON.stringify(title)}).getBoundingClientRect();
+      const end = content.scrollHeight - content.clientHeight - content.scrollTop;
+      return [title.top - Math.max(${visible(".bar")}[0].getBoundingClientRect().bottom, box.top), box.bottom - title.bottom, end];
+    })()`);
+  const check = async (title: string) => {
+    await app.click(".titles button", title);
+    const [above, below, end] = await place(title);
+    assert.ok(above >= 0 && below >= 0, `${title} が見えない: ${above}, ${below}`);
+    assert.ok(Math.abs(above - 8) <= 1 || end <= 1, `${title} が、並びのすぐ下にない: ${above}`);
+  };
+  for (const title of titles.toReversed()) await check(title);
+  // 並びを固定できない小さな窓でも、同じように移れる
+  await app.resize(620, 500);
+  for (const title of titles) {
+    await app.js(`${visible(".content")}[0].scrollTop = 0`);
+    await check(title);
+  }
+  await app.resize(SIZE.width, SIZE.height);
+  await app.click(".chips button", "一覧");
+  assert.equal(await app.count(".titles"), 0);
+});
+
+test("前に見ていた画面へ、見ていた位置のまま戻り、また進める", async () => {
+  const scroll = async (top: number) => {
+    await app.js(`${visible(".content")}[0].scrollTop = ${top}`);
+    return top;
+  };
+  const top = () => app.js(`Math.round(${visible(".content")}[0].scrollTop)`);
+  /** 戻った先の中身が届いて、位置が決まるまで待つ */
+  const settle = async (wanted: number, what: string) => {
+    for (const end = Date.now() + 3000; Date.now() < end && Math.abs((await top()) - wanted) > 1; ) await sleep(50);
+    await sleep(300);
+    assert.ok(Math.abs((await top()) - wanted) <= 1, `${what}: ${await top()} と ${wanted}`);
+  };
+  const title = () => app.text(".content h2");
+
+  await openDay(app, day);
+  await app.until("table.lines");
+  const list = await title();
+  await app.click(".chips button", "12R");
+  await app.until("h3", "12R ");
+  await app.press("ArrowLeft");
+  await app.until("h3", "11R ");
+  const race = await scroll(700);
+  await app.click("table.entries button.link");
+  await app.until(".content h4", "戦績");
+  const first = await title();
+  const player = await scroll(500);
+  await app.js(`${visible("aside button.item:not([aria-current])")}[3].click()`);
+  await app.until(".content h4", "戦績");
+  assert.notEqual(await title(), first);
+  const second = await title();
+  const last = await scroll(300);
+  await app.click("button.tab", "検索");
+
+  await app.click(".turns button", "戻る");
+  assert.equal(await title(), second);
+  await settle(last, "タブを替える前の選手");
+  await app.press("ArrowLeft", { alt: true });
+  await app.until(".content h2", first.split(" ")[0]);
+  await settle(player, "前の選手");
+  await app.side("back");
+  await app.until("h3", "11R ");
+  await settle(race, "レース");
+  assert.ok(await app.count("button.tab[aria-current]", "開催・レース"));
+  // 同じ日に何レース見ていても、1度で一覧に戻る
+  await app.press("ArrowLeft", { alt: true });
+  await app.until("table.lines");
+  assert.equal(await title(), list);
+
+  await app.press("ArrowRight", { alt: true });
+  await app.until("h3", "11R ");
+  await settle(race, "進んだレース");
+  await app.side("forward");
+  await app.until(".content h2", first.split(" ")[0]);
+  await settle(player, "進んだ選手");
+  // 人が動かし始めたら、位置を合わせ続けない
+  await app.press("ArrowRight", { alt: true });
+  await app.js(`window.dispatchEvent(new WheelEvent("wheel"))`);
+  await sleep(300);
+  await scroll(0);
+  await sleep(300);
+  assert.equal(await top(), 0);
+  await app.click(".turns button", "進む");
+  assert.ok(await app.count("button.tab[aria-current]", "検索"));
+  assert.equal(await app.count(".turns button:disabled", "進む"), 1);
+});
+
+test("戻っても、書きかけのメモは残る。案内を開いている間は戻らない", async () => {
+  await openRace(2);
+  await app.fill("textarea", "戻る前に書いた");
+  await app.js(`${visible("textarea")}[0].focus()`);
+  await app.press("ArrowLeft", { alt: true });
+  await app.until("table.lines");
+  await openRace(2);
+  assert.equal(await app.value("textarea"), "戻る前に書いた");
+  await app.fill("textarea", "");
+  await app.until("p", "入力すると自動で保存します");
+  await app.click("header button.link");
+  await app.until("dialog[open]");
+  await app.press("ArrowLeft", { alt: true });
+  await app.click("dialog[open] button", "閉じる");
+  await app.until("h3", "2R ");
+});
+
+test("文字の大きさは、キーでも設定でも変わる", async () => {
+  const width = () => app.js("innerWidth");
+  const at = async (percent: number) => {
+    const wanted = (SIZE.width * 100) / percent;
+    for (const end = Date.now() + 3000; Date.now() < end && Math.abs((await width()) - wanted) > 1; ) await sleep(50);
+    assert.ok(Math.abs((await width()) - wanted) <= 1, `${percent}% で、幅が ${await width()}`);
+    assert.equal(await app.value("select[aria-label='文字の大きさ']"), String(percent));
+  };
+  await app.click("button.tab", "設定");
+  await app.until("select[aria-label='文字の大きさ']:enabled");
+  await at(100);
+  // ＋ は、日本語のキーボードでは「;」のキーにある
+  await app.press(";", { ctrl: true, keyCode: 187 });
+  await at(110);
+  await app.press("+", { ctrl: true, keyCode: 107 });
+  await app.press("+", { ctrl: true, keyCode: 107 });
+  await at(150);
+  for (let i = 0; i < 3; i++) await app.press("+", { ctrl: true, keyCode: 187 });
+  await at(175);
+  await app.press("-", { ctrl: true, keyCode: 189 });
+  await at(150);
+  await app.press("0", { ctrl: true, keyCode: 48 });
+  await at(100);
+  await app.press("-", { keyCode: 189 });
+  await at(100);
+  await app.fill("select[aria-label='文字の大きさ']", "80");
+  await at(80);
+  await app.press("-", { ctrl: true, keyCode: 189 });
+  await at(80);
+  await app.press("0", { ctrl: true, keyCode: 96 });
+  await at(100);
+  await app.fill("select[aria-label='文字の大きさ']", "125");
+  await at(125);
+  assert.equal((await app.js(`window.__TAURI_INTERNALS__.invoke("text_size")`)).percent, 125);
+  await app.press("0", { ctrl: true, keyCode: 48 });
+  await at(100);
+});
+
 test("公式の結果のページは、結果のあるレースだけで開ける", async () => {
   // 押すと普段のブラウザが開くので、ここでは出ているかだけを見る
   await openRace(12);
@@ -546,7 +726,11 @@ test("オッズの欠けた日とまだ集めていない日を、古い順の�
   const expected = missing(31);
   assert.ok(expected.length > 5 && expected.length <= 20, `${expected.length} 日`);
 
+  // 初めは日の数だけ。開くと、次からも開いている
   await app.click("button.tab", "開催・レース");
+  await app.until(".gaps button[aria-expanded=false]", `足りない日 オッズ ${expected.length} 日、結果 1 日`);
+  assert.equal(await app.count(".gaps button.item"), 0);
+  await app.click(".gaps button", "足りない日");
   await app.until(".missing-odds h3", `オッズが足りない日 ${expected.length} 日(古い順)`);
   assert.equal(await app.count(".missing-odds button", `${expected.length} 日分をまとめて集める`), 1);
   assert.equal(await app.count(".missing-odds button.item"), 5);
@@ -592,8 +776,14 @@ test("途中の結果のままの日を、一覧の先で見つけられる", as
   assert.equal(partial.length, 1);
   const [place, date, no] = partial[0] as [string, string, string];
   await app.click("button.tab", "開催・レース");
+  await app.until(".gaps button", "足りない日");
+  if (await app.count(".gaps button[aria-expanded=false]", "足りない日")) await app.click(".gaps button", "足りない日");
   await app.until(".gaps h3", "結果が足りない日 1 日");
   assert.equal(await app.count(".gaps button.item", "結果 11/12R"), 1);
+  await app.click(".gaps button", "足りない日");
+  await app.until(".gaps button[aria-expanded=false]", "足りない日");
+  assert.equal(await app.count(".gaps button.item"), 0);
+  await app.click(".gaps button", "足りない日");
   await app.click(".gaps button.item", "結果 11/12R");
   await app.until(".content h2", `${PLACES.get(Number(place))} ${dayLabel(date, true)}`);
   await app.until(".content", `途中の結果は ${no}R です。`);
@@ -995,7 +1185,7 @@ test("設定は、続けて切り替えても、どちらも残る", async () =>
   assert.deepEqual(await settings(), { keepPredictions: false, checkUpdates: true });
   await app.until("button", "ファイルに書き出す");
   await app.until("span", "アプリの版");
-  await app.fill("section.narrow select", "10");
+  await app.fill("section.narrow select:not([aria-label])", "10");
   await sleep(300);
   assert.equal((await app.js(`window.__TAURI_INTERNALS__.invoke("alerts")`)).minutes, 10);
 });
@@ -1008,8 +1198,10 @@ test("ボタンを押していないので、1件も送っていない。画面�
   assert.deepEqual(app.errors, []);
 });
 
-test("閉じたときの窓の大きさと位置で、次も開く", async () => {
+test("閉じたときの窓の大きさと位置、文字の大きさ、足りない日の開け閉めで、次も開く", async () => {
   const file = demo.db.replace(/\.db$/, ".window.json");
+  await app.js(`window.__TAURI_INTERNALS__.invoke("set_text_size", { percent: 125 })`);
+  await app.js(`window.__TAURI_INTERNALS__.invoke("set_gaps_open", { open: true })`);
   await app.quit();
   const saved = JSON.parse(fs.readFileSync(file, "utf8"));
   const wanted = { ...saved.main, x: saved.main.x + 30, y: saved.main.y + 20, width: saved.main.width - 60, height: saved.main.height - 40 };
@@ -1019,4 +1211,7 @@ test("閉じたときの窓の大きさと位置で、次も開く", async () =>
   const [position, size] = [await ask("outer_position"), await ask("inner_size")];
   assert.deepEqual([position.x, position.y, size.width, size.height], [wanted.x, wanted.y, wanted.width, wanted.height]);
   assert.equal(await ask("is_visible"), true);
+  assert.equal(await app.js("innerWidth"), SIZE.width / 1.25);
+  await app.click("button.tab", "開催・レース");
+  await app.until(".gaps button[aria-expanded=true]", "足りない日");
 });

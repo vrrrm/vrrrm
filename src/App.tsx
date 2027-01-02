@@ -1,10 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
-import { Activity, useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, useCallback, useEffect, useMemo } from "react";
 import About from "./About";
 import { AlertsProvider } from "./alerts";
-import type { RaceRef } from "./api";
+import type { PlayerRef, RaceRef } from "./api";
 import { ErrorText } from "./components";
-import { LinksContext, type PlayerRef, SharedProvider, useShared } from "./hooks";
+import { LinksContext, SharedProvider, useShared, useTrail } from "./hooks";
+import { TextSizeSetting, useTextSize } from "./text";
+import type { Tab } from "./trail";
 import { AppVersion, UpdateBanner, useUpdates } from "./update";
 import Collect, { STATES } from "./views/Collect";
 import { BackupReminder, Restored } from "./views/DataBackup";
@@ -14,46 +16,43 @@ import Search from "./views/Search";
 import Settings from "./views/Settings";
 import Today from "./views/Today";
 
-const TABS = [
+const TABS: readonly (readonly [Tab, string])[] = [
   ["today", "本日の開催"],
   ["races", "開催・レース"],
   ["players", "選手"],
   ["search", "検索"],
   ["collect", "データ収集"],
   ["settings", "設定"],
-] as const;
-
-type Tab = (typeof TABS)[number][0];
+];
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("today");
-  const [race, setRace] = useState<RaceRef | null>(null);
-  const [player, setPlayer] = useState<PlayerRef | null>(null);
+  const { view, open, turn, canBack, canForward } = useTrail();
+  const { tab, race, player } = view;
   const updates = useUpdates();
+  const textSize = useTextSize();
 
-  const openRace = useCallback((next: RaceRef) => {
-    setRace(next);
-    setTab("races");
-  }, []);
-  const openPlayer = useCallback((code: string, rival?: string) => {
-    setPlayer({ code, rival });
-    setTab("players");
-  }, []);
+  const openRace = useCallback((next: RaceRef) => open({ tab: "races", race: next }), [open]);
+  const choosePlayer = useCallback((next: PlayerRef) => open({ tab: "players", player: next }), [open]);
+  const openPlayer = useCallback((code: string, rival?: string) => choosePlayer({ code, rival }), [choosePlayer]);
   // 締切前の通知を押したとき
   useEffect(() => {
     const listening = listen<RaceRef>("open-race", (e) => openRace(e.payload));
     return () => void listening.then((stop) => stop());
   }, [openRace]);
-  const openCollect = useCallback(() => setTab("collect"), []);
-  const links = useMemo(() => ({ openRace, openPlayer, openCollect }), [openRace, openPlayer, openCollect]);
+  const openDays = useCallback(() => open({ tab: "races" }), [open]);
+  const openCollect = useCallback(() => open({ tab: "collect" }), [open]);
+  const links = useMemo(
+    () => ({ openRace, openPlayer, openDays, openCollect }),
+    [openRace, openPlayer, openDays, openCollect],
+  );
 
   const views: Record<Tab, React.ReactNode> = {
     today: <Today />,
-    races: <Races race={race} onSelect={setRace} />,
-    players: <Players player={player} onSelect={setPlayer} />,
+    races: <Races race={race} onSelect={openRace} />,
+    players: <Players player={player} onSelect={choosePlayer} />,
     search: <Search />,
     collect: <Collect />,
-    settings: <Settings version={<AppVersion {...updates} />} />,
+    settings: <Settings textSize={<TextSizeSetting {...textSize} />} version={<AppVersion {...updates} />} />,
   };
   return (
     <SharedProvider>
@@ -61,6 +60,14 @@ export default function App() {
         <LinksContext value={links}>
           <header>
             <h1>vrrrm</h1>
+            <div className="turns">
+              <button type="button" disabled={!canBack} title="前に見ていた画面に戻ります(Alt+←)" onClick={() => turn(-1)}>
+                戻る
+              </button>
+              <button type="button" disabled={!canForward} title="戻る前の画面に進みます(Alt+→)" onClick={() => turn(1)}>
+                進む
+              </button>
+            </div>
             <nav>
               {TABS.map(([key, label]) => (
                 <button
@@ -68,7 +75,7 @@ export default function App() {
                   type="button"
                   className="tab"
                   aria-current={tab === key ? "page" : undefined}
-                  onClick={() => setTab(key)}
+                  onClick={() => open({ tab: key })}
                 >
                   {label}
                 </button>

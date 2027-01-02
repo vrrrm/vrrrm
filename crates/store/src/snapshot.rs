@@ -1,6 +1,7 @@
 //! 集めたデータもメモも入った、データベースまるごとの控えを作り、戻す。
 
 use crate::queue::{HALT_REASON, HOLD_UNTIL};
+use crate::user::TEXT_SIZE;
 use crate::{Store, StoreError, clock::stamp};
 use jiff::{ToSpan, civil::DateTime};
 use rusqlite::backup::{Backup, StepResult};
@@ -187,10 +188,10 @@ impl Store {
     }
 
     /// 送った記録、待っている依頼、止まっている理由は、この PC と公式サイトの間の、いまのこと。
-    /// 控えの時点に戻すと、1日に送る数の上限も、止めた理由も忘れてしまう
+    /// 控えの時点に戻すと、1日に送る数の上限も、止めた理由も忘れてしまう。文字の大きさも、この PC の画面に合わせたもの
     fn carry_over(&mut self, staged: &Path) -> Result<(), StoreError> {
         self.conn.execute("ATTACH ?1 AS staged", [text(staged)?])?;
-        let keys = format!("key IN ('{HALT_REASON}', '{HOLD_UNTIL}')");
+        let keys = format!("key IN ('{HALT_REASON}', '{HOLD_UNTIL}', '{TEXT_SIZE}')");
         let copied = self.conn.transaction().and_then(|tx| {
             tx.execute_batch(&format!(
                 "INSERT INTO staged.request_log SELECT * FROM main.request_log EXCEPT SELECT * FROM staged.request_log;

@@ -3,6 +3,7 @@ import {
   api,
   type HistoryRow,
   type PlayerDetail,
+  type PlayerRef,
   type PlayerRow,
   type StatGroup,
 } from "../api";
@@ -19,7 +20,7 @@ import {
   timeLabel,
   trackLabel,
 } from "../format";
-import { LinksContext, type PlayerRef, useQuery, useShared } from "../hooks";
+import { LinksContext, useQuery, useShared } from "../hooks";
 import Memo from "../Memo";
 import RunChart, { type RunValue } from "../RunChart";
 import Compare from "./Compare";

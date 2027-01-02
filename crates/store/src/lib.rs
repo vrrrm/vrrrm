@@ -21,6 +21,7 @@ pub use parse::{BetType, RaceKey, Resource};
 pub use queue::{Job, Priority, QueueCounts, Task};
 pub use read::*;
 pub use snapshot::{BackupState, DataSummary, RestorePlan, discard};
+pub use user::TextSize;
 
 use jiff::civil::DateTime;
 use parse::PARSER_VERSION;

@@ -23,6 +23,7 @@ import type {
   SearchChoices,
   SearchPage,
   SearchQuery,
+  TextSize,
   TodayView,
 } from "./generated/store";
 
@@ -35,6 +36,12 @@ export interface RaceRef {
   date: string;
   raceNo?: number;
   meeting?: boolean;
+}
+
+/** 1人の選手。`rival` があれば、その選手と比べる */
+export interface PlayerRef {
+  code: string;
+  rival?: string;
 }
 
 export const api = {
@@ -114,6 +121,11 @@ export const api = {
   setKeepPredictions: (on: boolean) => invoke<void>("set_keep_predictions", { on }),
   /** `null` なら、見つかった日をすべて並べる */
   setGapDays: (within: number | null) => invoke<void>("set_gap_days", { within }),
+  /** 足りない日の並びを、開いておくか畳んでおくか */
+  setGapsOpen: (open: boolean) => invoke<void>("set_gaps_open", { open }),
+  textSize: () => invoke<TextSize>("text_size"),
+  /** `TextSize` の `choices` にある % */
+  setTextSize: (percent: number) => invoke<void>("set_text_size", { percent }),
   setCheckUpdates: (on: boolean) => invoke<void>("set_check_updates", { on }),
 
   licenses: () => invoke<Licenses>("licenses"),

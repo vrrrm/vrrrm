@@ -38,6 +38,11 @@ interface BetProps {
   onTab: (bet: string) => void;
 }
 
+interface TitleProps {
+  /** 中の見出しを、上から順に伝える */
+  onTitles: (titles: string[]) => void;
+}
+
 interface Shown {
   odds: OddsView["bets"][number] | undefined;
   bet: string;
@@ -59,7 +64,7 @@ async function loadOdds({ place, date, raceNo }: Props, detail: RaceDetail, tab:
   }
 }
 
-export default function RacePane({ tab, onTab, ...race }: Props & BetProps) {
+export default function RacePane({ tab, onTab, onTitles, ...race }: Props & BetProps & TitleProps) {
   const { revision, imports } = useShared();
   const wanted = `${race.place}/${race.date}/${race.raceNo}`;
   // 移った先が読めるまでは、前のレースを出しておく。推移のグラフは、後から出ると下がずれるので、一緒に読む
@@ -82,6 +87,8 @@ export default function RacePane({ tab, onTab, ...race }: Props & BetProps) {
     if (box.current && seen.current) keepSeen(box.current, seen.current);
     seen.current = null;
   }, [id]);
+  // 中身のない部分は見出しも出ないので、出ているものから拾う
+  useLayoutEffect(() => onTitles(titlesIn(box.current).map((title) => title.textContent)), [data, onTitles]);
   if (error) return <ErrorText>{error}</ErrorText>;
   if (data === undefined) return null;
   if (data === null) return <p>このレースのデータはありません。</p>;
@@ -98,20 +105,35 @@ interface Seen {
   top: number;
 }
 
-const TITLES = "h4, figcaption";
+const titlesIn = (box: Element | null | undefined) => [...(box?.querySelectorAll<HTMLElement>("h4, figcaption") ?? [])];
 
 /** レースの並びのすぐ下にある部分。見出しがまだ下にあれば `null` */
 function findSeen(box: HTMLElement | null): Seen | null {
-  const edge = (box?.closest(".content")?.getBoundingClientRect().top ?? 0) + 120;
-  const titles = [...(box?.querySelectorAll(TITLES) ?? [])];
-  const last = titles.findLast((title) => title.getBoundingClientRect().top <= edge);
+  const content = box?.closest(".content");
+  const bottom = content?.querySelector(".bar")?.getBoundingClientRect().bottom ?? 0;
+  // 固定していない並びは、画面の外まで動いている
+  const edge = Math.max(bottom, content?.getBoundingClientRect().top ?? 0) + 40;
+  const last = titlesIn(box).findLast((title) => title.getBoundingClientRect().top <= edge);
   return last ? { title: last.textContent, top: last.getBoundingClientRect().top } : null;
 }
 
 /** 表の長さはレースごとに違うので、同じ見出しを同じ高さに戻す。なければ動かさない */
 function keepSeen(box: HTMLElement, { title, top }: Seen) {
-  const same = [...box.querySelectorAll(TITLES)].find((e) => e.textContent === title);
+  const same = titlesIn(box).find((e) => e.textContent === title);
   if (same) box.closest(".content")?.scrollBy(0, same.getBoundingClientRect().top - top);
+}
+
+/** 見出しを、中身のいちばん上か、上に固定してある `bar` のすぐ下に出す */
+export function toTitle(bar: HTMLElement | null, title: string) {
+  const content = bar?.closest(".content");
+  const target = titlesIn(content?.querySelector(".race")).find((e) => e.textContent === title);
+  if (!bar || !content || !target) return;
+  const covered = getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0;
+  const top = content.getBoundingClientRect().top + covered + 8;
+  content.scrollBy(0, target.getBoundingClientRect().top - top);
+  // 続けて Tab キーを押すと、移った先の中のボタンへ進むようにする
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
 }
 
 interface RaceProps extends Props, Shown, Pick<BetProps, "onTab"> {

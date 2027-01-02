@@ -123,6 +123,29 @@ fn today_ignores_what_was_fetched_yesterday() {
     assert_eq!((saved.meetings.len(), saved.meetings[0].live_start_time.clone()), (1, None));
 }
 
+#[test]
+fn the_newest_collected_days_are_offered_before_today_is_checked() {
+    let mut s = store();
+    let recent = |s: &Store, d| -> Vec<(i64, String, i64)> {
+        let days = s.today(morning(d)).unwrap().recent;
+        days.into_iter().map(|d| (d.place, d.date[5..].to_owned(), d.races)).collect()
+    };
+    assert_eq!(recent(&Store::open_in_memory().unwrap(), 29), []);
+    // 一覧にあるだけで、レースを集めていない日は出さない
+    assert_eq!(recent(&s, 29), [(3, "12-26".to_owned(), 2)]);
+    assert_eq!(recent(&s, 26), [], "今日の分は、本日の開催に出る");
+    // レース情報だけの日は、開いても着順も出走表もない
+    let only_info = key(5, 28, 1);
+    s.ingest(&Resource::Info(only_info), &fixtures::info(&only_info), later()).unwrap();
+    for (place, d) in [(2, 20), (4, 27), (2, 27), (3, 21), (6, 22), (3, 29)] {
+        let race = key(place, d, 1);
+        s.ingest(&Resource::Result(race), &fixtures::result(&race), later()).unwrap();
+    }
+    let days: Vec<_> = recent(&s, 29).into_iter().map(|(place, date, _)| (place, date)).collect();
+    let expected = [(2, "12-27"), (4, "12-27"), (3, "12-26"), (6, "12-22"), (3, "12-21")];
+    assert_eq!(days, expected.map(|(place, date)| (place, date.to_owned())), "新しい5日分");
+}
+
 /// 2R までの時刻を集めた伊勢崎 12/26。最終は 2R
 fn on_the_day() -> Store {
     let mut s = Store::open_in_memory().unwrap();
@@ -1306,6 +1329,17 @@ fn older_days_are_listed_only_when_asked_for() {
     assert!(!s.set_gap_days(Some(45)).unwrap());
     assert_eq!(s.gap_days().unwrap(), None, "選べない日数では変えない");
     assert_eq!(s.odds_gaps(None, later()).unwrap().choices, [31, 60]);
+}
+
+#[test]
+fn the_list_of_missing_days_stays_as_it_was_left() {
+    let s = store();
+    let open = || s.odds_gaps(None, later()).unwrap().open;
+    assert!(!open(), "初めは畳んでおく");
+    s.set_gaps_open(true).unwrap();
+    assert!(open());
+    s.set_gaps_open(false).unwrap();
+    assert!(!open());
 }
 
 #[test]

@@ -340,7 +340,11 @@ days: Array<DayRow>,
 /**
  * 並べた範囲より前にある、オッズの足りない日の数
  */
-older: number, };
+older: number, 
+/**
+ * 画面で、日の並びまで出しておくか。畳んでいれば、日の数だけを出す
+ */
+open: boolean, };
 
 export type OddsHistory = { points: Array<OddsPoint>, lines: Array<OddsLine>, };
 
@@ -606,6 +610,16 @@ voided: boolean, carNo: number, playerCode: string, playerName: string, raceMs: 
  */
 export type StatGroup = { key: number, runs: number, first: number, top2: number, top3: number, };
 
+export type TextSize = { 
+/**
+ * 初めの大きさに対する %
+ */
+percent: number, 
+/**
+ * 選べる大きさ。小さい順
+ */
+choices: Array<number>, };
+
 export type TodayView = { date: string, 
 /**
  * 今日の開催を公式サイトで確かめた時刻。まだなら `None`
@@ -622,7 +636,11 @@ tomorrow: Array<ComingRow>,
 /**
  * 明後日より後に始まる、各場の次の開催
  */
-next: Array<ComingRow>, };
+next: Array<ComingRow>, 
+/**
+ * 集めてある開催のうち、昨日までの新しいもの。新しい順
+ */
+recent: Array<DayRow>, };
 
 export type TopRider = { finishOrder: number, carNo: number, playerCode: string, playerName: string, 
 /**

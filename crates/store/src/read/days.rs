@@ -16,6 +16,9 @@ use std::collections::HashSet;
 const GAP_DAYS: &str = "gap_days";
 /// `GAP_DAYS` が、見つかったすべてのとき
 const ALL_GAPS: &str = "all";
+const GAPS_OPEN: &str = "gaps_open";
+/// 本日の開催の画面に出す、集めてある開催の数。5場なら、1日か2日分
+const RECENT_DAYS: i64 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
@@ -101,6 +104,8 @@ pub struct TodayView {
     pub tomorrow: Vec<ComingRow>,
     /// 明後日より後に始まる、各場の次の開催
     pub next: Vec<ComingRow>,
+    /// 集めてある開催のうち、昨日までの新しいもの。新しい順
+    pub recent: Vec<DayRow>,
 }
 
 /// お気に入りの選手の1走。出走表を集めてある分だけ
@@ -166,6 +171,8 @@ pub struct OddsGaps {
     pub days: Vec<DayRow>,
     /// 並べた範囲より前にある、オッズの足りない日の数
     pub older: usize,
+    /// 画面で、日の並びまで出しておくか。畳んでいれば、日の数だけを出す
+    pub open: bool,
 }
 
 /// 期間を集めると、何件送ることになるか
@@ -296,7 +303,8 @@ impl Store {
         let mut days = self.missing_odds(place, now)?;
         let shown = days.split_off(days.partition_point(|d| d.date < from));
         let choices = WATCH_CHOICES.to_vec();
-        Ok(OddsGaps { within, choices, days: shown, older: days.len() })
+        let open = self.setting(GAPS_OPEN)?.as_deref() == Some("1");
+        Ok(OddsGaps { within, choices, days: shown, older: days.len(), open })
     }
 
     /// オッズが足りない日を、何日前まで並べるか。`None` なら、見つかったすべて
@@ -318,6 +326,11 @@ impl Store {
             self.set_setting(GAP_DAYS, Some(&value))?;
         }
         Ok(known)
+    }
+
+    /// 足りない日の並びを、開いておくか畳んでおくかを覚える。初めは畳んでおく
+    pub fn set_gaps_open(&self, open: bool) -> Result<(), StoreError> {
+        self.set_setting(GAPS_OPEN, Some(if open { "1" } else { "0" }))
     }
 
     /// 終わった開催日のうち、オッズが欠けているもの。古い日から
@@ -495,7 +508,24 @@ impl Store {
             meetings,
             tomorrow: coming.into_iter().map(coming_row).collect(),
             next: next.into_iter().map(coming_row).collect(),
+            recent: self.recent_days(today)?,
         })
+    }
+
+    /// 出走表か結果のある、`today` より前の開催日。新しい順
+    fn recent_days(&self, today: Date) -> Result<Vec<DayRow>, StoreError> {
+        let columns = day_columns();
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {columns}
+               FROM (SELECT DISTINCT place_code, race_date FROM races r
+                      WHERE race_date < ?1
+                        AND (EXISTS (SELECT 1 FROM entries e WHERE e.race_id = r.race_id)
+                             OR EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id))
+                      ORDER BY race_date DESC, place_code LIMIT ?2) d {DAY_JOINS}
+              ORDER BY d.race_date DESC, d.place_code"
+        ))?;
+        let rows = stmt.query_map((today.to_string(), RECENT_DAYS), day_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     fn favorite_runs(&self, today: Date) -> Result<Option<Vec<FavoriteRun>>, StoreError> {

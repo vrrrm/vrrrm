@@ -107,6 +107,9 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/** 開いたときの、窓の中の大きさ */
+export const SIZE = { width: 1100, height: 932 };
+
 export type App = Awaited<ReturnType<typeof openApp>>;
 
 interface Options {
@@ -175,7 +178,7 @@ export async function openApp({ dir, db }: { dir: string; db: string }, { now, p
     });
   await send("Runtime.enable");
   await send("Page.enable");
-  await send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 932, deviceScaleFactor: 1.5, mobile: false });
+  await send("Emulation.setDeviceMetricsOverride", { ...SIZE, deviceScaleFactor: 1.5, mobile: false });
   // PC の設定に左右されないように、明るい配色で開く
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
 
@@ -219,9 +222,22 @@ export async function openApp({ dir, db }: { dir: string; db: string }, { now, p
         e.dispatchEvent(new Event("change", { bubbles: true }));
       }`);
     },
-    /** 人が押したのと同じ形で、キーを1つ押す */
-    press: async (key: string) => {
-      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key });
+    /** 人が押したのと同じ形で、キーを1つ押す。`keyCode` は Windows のキーの番号 */
+    press: async (key: string, { alt = false, ctrl = false, keyCode = 0 } = {}) => {
+      const event = { key, code: key, modifiers: (alt ? 1 : 0) + (ctrl ? 2 : 0), windowsVirtualKeyCode: keyCode };
+      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, ...event });
+      await sleep(150);
+    },
+    /** マウスの横にあるボタンを押す */
+    side: async (button: "back" | "forward") => {
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await send("Input.dispatchMouseEvent", { type, x: 600, y: 500, button, clickCount: 1 });
+      }
+      await sleep(150);
+    },
+    /** 窓の中の大きさを変える */
+    resize: async (width: number, height: number) => {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1.5, mobile: false });
       await sleep(150);
     },
     /** 見えている範囲か、`selector` の要素だけを撮る */
