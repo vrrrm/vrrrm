@@ -2,6 +2,7 @@
 //   node tests/screens/move.ts make <フォルダ>     1台目。架空のデータで控えを作り、中身の控え書きを添える
 //   node tests/screens/move.ts restore <フォルダ>  2台目。何も集めていないアプリに戻し、控え書きと比べる
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,6 +12,14 @@ import { makeDemo, openApp, openDay, removeDemo, yesterday, type App } from "./a
 
 /** この PC と公式サイトの間のことなので、控えからは戻さない表 */
 const LEFT_BEHIND = ["request_log", "collect_tasks", "user_alerts"];
+
+/** この PC だけの番号から作った印。CI の PC は、どれも同じ名前なので、名前では見分けられない */
+function machine(): string {
+  const command = "(Get-CimInstance Win32_ComputerSystemProduct).UUID";
+  const uuid = execFileSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8" }).trim();
+  assert.match(uuid, /^[0-9A-F-]{36}$/i);
+  return createHash("sha256").update(uuid).digest("hex").slice(0, 8);
+}
 
 /** 表ごとの、行の数と中身の指紋 */
 function tables(db: string): Record<string, string> {
@@ -58,14 +67,15 @@ if (mode === "make") {
     await app.click("button.tab", "設定");
     await app.click("button", "控えを作る");
     await app.until("p[role=status]", "の控え(");
-    fs.writeFileSync(notes, JSON.stringify({ host: os.hostname(), day, seen, tables: tables(demo.db) }));
+    fs.writeFileSync(notes, JSON.stringify({ maker: machine(), day, seen, tables: tables(demo.db) }));
   } finally {
     await app.close();
     removeDemo(demo.dir);
   }
-  console.log(`${os.hostname()} で控えを作りました。${backup}`);
+  console.log(`PC ${machine()} で控えを作りました。${backup}`);
 } else {
-  const { host, day, seen, tables: made } = JSON.parse(fs.readFileSync(notes, "utf8"));
+  const { maker, day, seen, tables: made } = JSON.parse(fs.readFileSync(notes, "utf8"));
+  if (process.env["CI"]) assert.notEqual(machine(), maker, "同じ PC で戻している");
   // 1台目とは違う、空白と日本語の入った場所に戻す
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "別の PC "));
   const db = path.join(dir, "autorace.db");
@@ -85,7 +95,7 @@ if (mode === "make") {
     await app.close();
     removeDemo(dir);
   }
-  console.log(`${host} で作った控え(${races(made)} レース)を、${os.hostname()} で戻せました。`);
+  console.log(`PC ${maker} で作った控え(${races(made)} レース)を、PC ${machine()} で戻せました。`);
 }
 
 function races(made: Record<string, string>) {

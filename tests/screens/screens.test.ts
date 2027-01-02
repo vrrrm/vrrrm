@@ -694,6 +694,11 @@ test("タイムの推移は、選んだ走路の走だけを並べ、どの走�
     assert.ok(placed.length > 1 && (track === null || placed.length < runs.length), `${label} を比べられるデータがない`);
     for (let i = 0; i < 100 && (await marks())[0] !== placed.length; i++) await sleep(50);
     assert.deepEqual(await marks(), [placed.length, runs.length - placed.length], label);
+    // 同じ走路だけを比べる線は切らず、ほかは値のない走で切る
+    const starts = runs.filter((r, i) => placed.includes(r) && !(i > 0 && placed.includes(runs[i - 1]!))).length;
+    const line = await app.js(`[...document.querySelectorAll(".plot .line")].find((e) => e.checkVisibility()).getAttribute("d")`);
+    assert.equal(line.split("M").length - 1, track === null ? starts : 1, `${label} の線`);
+    if (track !== null) assert.ok(starts > 1, "ほかの走路の走をまたぐ所がない");
   };
   await app.until("figure.chart figcaption", "着順の推移");
   await app.click("figure.chart .chips button", "ST");
