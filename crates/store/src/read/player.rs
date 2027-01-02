@@ -200,6 +200,8 @@ pub struct PlayerDetail {
     pub by_track: Vec<TrackStats>,
     pub pace: Vec<PaceStats>,
     pub history: History,
+    /// 条件に合う走のうち、まだレースごと集めていないものの数
+    pub uncollected: usize,
     /// 条件を付けないときの、この選手のハンデ
     pub handicaps: Vec<i64>,
     pub profile: Option<Profile>,
@@ -270,6 +272,7 @@ impl Store {
             by_track: self.track_stats(code, filter)?,
             pace: self.pace_stats(code, filter)?,
             history: self.history(code, filter, rows)?,
+            uncollected: self.uncollected(code, filter)?.len(),
             handicaps: self.handicaps(code)?,
             profile: self.profile(code)?,
             memo: self.player_memo(code)?,
@@ -447,6 +450,23 @@ impl Store {
             })
             .collect::<Result<_, StoreError>>()?;
         Ok(History { rows, total })
+    }
+
+    /// 条件に合う走のうち、まだレースごと集めていないもの。新しい順。結果がもう出てこないと確かめたレースは除く
+    pub fn uncollected(&self, code: &str, filter: &RunFilter) -> Result<Vec<RaceKey>, StoreError> {
+        let select = "SELECT race_id FROM runs WHERE source = 'program' ORDER BY race_id DESC";
+        let ids: Vec<i64> = self.runs(code, filter, select, |r| r.get(0))?;
+        let mut checked = self.conn.prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM resource_state WHERE resource = ?1 AND state IN ('final', 'gone'))",
+        )?;
+        let mut races = Vec::new();
+        for id in ids {
+            let race = RaceKey::from_id(id)?;
+            if !checked.query_row([Resource::Result(race).to_string()], |r| r.get(0))? {
+                races.push(race);
+            }
+        }
+        Ok(races)
     }
 
     fn profile(&self, code: &str) -> Result<Option<Profile>, StoreError> {

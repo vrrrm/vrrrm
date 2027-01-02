@@ -637,6 +637,36 @@ fn a_player_page_mixes_collected_and_past_runs() {
 }
 
 #[test]
+fn runs_not_collected_as_races_are_found_from_the_newest() {
+    let mut s = store();
+    let old = RaceKey::new(3, date(2026, 10, 1), 3).unwrap();
+    let missing = |s: &Store, filter: RunFilter| {
+        let races = s.uncollected("0004", &filter).unwrap();
+        assert_eq!(s.player("0004", &filter, Some(1)).unwrap().unwrap().uncollected, races.len());
+        races
+    };
+    let all = RunFilter::default;
+    assert_eq!(missing(&s, all()), [key(3, 25, 3), old], "集めた 12/26 の 1R は入らない");
+    let from = |day: &str| RunFilter { from: Some(day.to_owned()), ..all() };
+    assert_eq!(missing(&s, from("2026-12-01")), [key(3, 25, 3)]);
+    assert_eq!(missing(&s, RunFilter { place: Some(2), ..all() }), []);
+
+    // 途中の結果に載っていなければ、まだ集めていない。そろえば、その選手が載っていなくても集め終えた
+    let mut body = fixtures::result(&key(3, 25, 3));
+    let riders = body["raceResult"].as_array_mut().unwrap();
+    riders.retain(|r| r["playerCode"] != json!("0004"));
+    let mut partial = body.clone();
+    fixtures::make_partial(&mut partial);
+    s.ingest(&Resource::Result(key(3, 25, 3)), &partial, day(25).at(16, 0, 0, 0)).unwrap();
+    assert_eq!(missing(&s, all()), [key(3, 25, 3), old]);
+    s.ingest(&Resource::Result(key(3, 25, 3)), &body, later()).unwrap();
+    assert_eq!(missing(&s, all()), [old]);
+    // 公式サイトにもうないと確かめたら、もう数えない
+    s.mark_empty(&Resource::Result(old), later()).unwrap();
+    assert_eq!(missing(&s, all()), []);
+}
+
+#[test]
 fn player_stats_and_history_share_the_same_runs() {
     let mut s = store();
     // 川口の 12/25 は、4番の選手が事故。伊勢崎の 12/24 は欠車
@@ -1144,16 +1174,21 @@ fn days_with_missing_results_are_listed_until_they_are_complete() {
     assert_eq!(list(&s, None, later()), [row("12-26", 10, 0)]);
     s.mark_empty(&Resource::Result(key(3, 26, 11)), month_later).unwrap();
     assert_eq!(list(&s, None, month_later), [row("12-26", 10, 1)]);
-    // 1レースだけの古い日も、新しい日の後ろに並ぶ
     result(&mut s, 12, &partial, later());
     assert_eq!(list(&s, None, later()), [], "開催日より後に取ったものは、それで確定");
+    // 戦績から1レースだけ集めた日は、手を付けていないレースがあっても入れない
     let old = RaceKey::new(3, date(2026, 11, 2), 5).unwrap();
     s.ingest(&Resource::Info(old), &fixtures::info(&old), later()).unwrap();
     assert_eq!(list(&s, None, later()), [], "レース情報だけの日は、まだ集めていない");
-    s.ingest(&Resource::Result(old), &fixtures::result(&old), later()).unwrap();
+    s.ingest(&Resource::Program(old), &fixtures::program(&old), later()).unwrap();
+    assert_eq!(list(&s, None, later()), [row("11-02", 0, 0)], "出走表だけで、結果がまだない");
     let again = key(3, 25, 1);
-    s.ingest(&Resource::Result(again), &fixtures::result(&again), later()).unwrap();
-    assert_eq!(list(&s, None, month_later), [row("12-25", 1, 0), row("11-02", 1, 0)]);
+    s.ingest(&Resource::Program(again), &fixtures::program(&again), later()).unwrap();
+    assert_eq!(list(&s, None, month_later), [row("12-25", 0, 0), row("11-02", 0, 0)], "新しい日から");
+    for race in [old, again] {
+        s.ingest(&Resource::Result(race), &fixtures::result(&race), later()).unwrap();
+    }
+    assert_eq!(list(&s, None, month_later), []);
 }
 
 #[test]

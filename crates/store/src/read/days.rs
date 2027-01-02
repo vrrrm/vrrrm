@@ -283,7 +283,8 @@ impl Store {
         Ok(gaps)
     }
 
-    /// 集めはじめたのに、結果がそろっていない日。途中の結果のままのレースがあると残る。
+    /// 集めたレースの中に、結果がないか、途中のままのものがある日。
+    /// 選手の戦績から1レースだけ集めた日もあるので、手を付けていないレースは数えない。
     /// 結果は後からでも取れるので、新しい日から。オッズも足りない日は `odds_gaps` にあるので除く
     pub fn result_gaps(&self, place: Option<i64>, now: DateTime) -> Result<Vec<DayRow>, StoreError> {
         let (from, before) = policy::odds_still_available(now);
@@ -291,17 +292,18 @@ impl Store {
         let columns = day_columns();
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {columns}
-               FROM (SELECT DISTINCT place_code, race_date FROM races
-                      WHERE (:place IS NULL OR place_code = :place) AND race_date < :before) d {DAY_JOINS}
+               FROM (SELECT DISTINCT place_code, race_date FROM races r
+                      WHERE (:place IS NULL OR place_code = :place) AND race_date < :before
+                        AND CASE WHEN EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id) THEN {PARTIAL_RESULT}
+                                 ELSE EXISTS (SELECT 1 FROM entries e WHERE e.race_id = r.race_id) END
+                        AND NOT EXISTS (SELECT 1 FROM resource_state s WHERE s.state = 'gone'
+                              AND s.resource = 'result/' || place_code || '/' || race_date || '/' || race_no)) d {DAY_JOINS}
               ORDER BY d.race_date DESC, d.place_code"
         ))?;
         let rows =
             stmt.query_map(named_params! { ":place": place, ":before": before.to_string() }, day_row)?;
         let mut days = rows.collect::<Result<Vec<_>, _>>()?;
-        days.retain(|d| {
-            let lacks_odds = d.date >= from && d.odds < d.total();
-            d.races > 0 && d.results + d.no_result < d.total() && !lacks_odds
-        });
+        days.retain(|d| d.date < from || d.odds >= d.total());
         Ok(days)
     }
 

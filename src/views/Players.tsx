@@ -6,7 +6,7 @@ import {
   type PlayerRow,
   type StatGroup,
 } from "../api";
-import { Car, Choice, ErrorText, FetchButton } from "../components";
+import { Car, Choice, CollectButton, ErrorText, FetchButton } from "../components";
 import {
   dayLabel,
   finishLabel,
@@ -162,6 +162,10 @@ function Star({ player: p }: { player: PlayerRow }) {
   );
 }
 
+/** 戦績から1度に集めるレースの数 */
+const BULK = 30;
+/** 1レースに送る件数。レース情報、出走表、結果、オッズ */
+const PER_RACE = 4;
 /** グラフに出す走の数。これより多いと、点が重なって読めない */
 const CHART = 50;
 
@@ -207,6 +211,17 @@ function PlayerPane({ code, onCompare }: { code: string; onCompare: () => void }
               : `${history.total} 走`}
             。日付を押せるのは、レースごと集めた分です。ほかは出走表に付いていた過去成績です。
           </p>
+          {data.uncollected > 0 && (
+            <CollectButton
+              count={Math.min(data.uncollected, BULK) * PER_RACE}
+              onCollect={() => api.collectPlayer(code, runFilter(filter), BULK)}
+              note="集めた走は、車番・ハンデごとの成績とレース運びにも入ります。その前の過去成績も一緒に届くので、もっと古い走が増えることがあります。"
+            >
+              {data.uncollected > BULK
+                ? `まだ集めていない ${data.uncollected} レースのうち、新しい ${BULK} レースを集める`
+                : `まだ集めていない ${data.uncollected} レースを集める`}
+            </CollectButton>
+          )}
           <HistoryTable rows={history.rows} />
           {history.total > history.rows.length && (
             <p>

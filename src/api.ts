@@ -95,6 +95,9 @@ export const api = {
   collectRange: (place: number, from: string, to: string) => invoke<void>("collect_range", { place, from, to }),
   /** `oddsGaps` の日を、古い日から `days` 日分だけ集める */
   collectGaps: (place: number | null, days: number) => invoke<void>("collect_gaps", { place, days }),
+  /** 選手の戦績のうち、まだ集めていないレースを、新しいほうから `races` レース分だけ集める */
+  collectPlayer: (code: string, filter: RunFilter, races: number) =>
+    invoke<void>("collect_player", { code, filter, races }),
   pause: () => invoke<void>("collector_pause"),
   resume: () => invoke<void>("collector_resume"),
   clear: () => invoke<void>("collector_clear"),

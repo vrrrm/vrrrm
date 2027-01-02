@@ -1,5 +1,5 @@
 import { useContext, useState, type ReactNode } from "react";
-import { personName } from "./format";
+import { personName, sendingTime } from "./format";
 import { LinksContext, useShared } from "./hooks";
 
 export function ErrorText({ children }: { children?: ReactNode }) {
@@ -53,6 +53,40 @@ export function FetchButton({ jobs, onFetch, children, title }: FetchProps) {
       </button>
       {(error ?? failure) && <span role="alert">{error ?? failure}</span>}
     </span>
+  );
+}
+
+interface CollectProps {
+  /** 送る件数の見当。多めに見積もる */
+  count: number;
+  onCollect: () => Promise<void>;
+  /** ボタンの名前 */
+  children: ReactNode;
+  note?: ReactNode;
+}
+
+/** まとめて集めるボタン。何件送るかを、押す前に出す */
+export function CollectButton({ count, onCollect, children, note }: CollectProps) {
+  const { status, refresh } = useShared();
+  const [error, setError] = useState<string | null>(null);
+  const left = status ? Math.max(0, status.dailyLimit - status.sentToday) : count;
+  const start = () => {
+    setError(null);
+    onCollect().then(refresh, (e) => setError(String(e)));
+  };
+  return (
+    <>
+      <button type="button" onClick={start} disabled={status?.state === "running"}>
+        {children}
+      </button>
+      <p className="muted">
+        最大で約 {count.toLocaleString()} 件を送ります({sendingTime(count)})。
+        {count > left &&
+          `今日送れるのは、あと ${left.toLocaleString()} 件です。残りは、日付が変わってから「データ収集」で再開できます。`}
+        {note}
+      </p>
+      <ErrorText>{error}</ErrorText>
+    </>
   );
 }
 

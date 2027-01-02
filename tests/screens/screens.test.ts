@@ -678,6 +678,35 @@ test("選手の成績は、絞っても戦績の行と合い、レース運び�
   }
 });
 
+test("戦績のうち、まだ集めていないレースの数と、送る件数が分かる", async () => {
+  await openRace(12);
+  const [winner] = readRaw(demo.db, `result/3/${day}/12`).raceResult;
+  await app.click("table.results button", name(winner.playerName));
+  const collected = new Set(readAll(demo.db, "result/%").map(([resource]) => resource.replace("result/", "")));
+  const missing = (test: (date: string) => boolean) =>
+    [...runsOf(winner.playerCode)].filter(([race, run]) => !collected.has(race) && test(run.date)).length;
+  const check = async (races: number) => {
+    const sent = Math.min(races, 30);
+    const label = races > 30 ? `まだ集めていない ${races} レースのうち、新しい 30 レースを集める` : `まだ集めていない ${races} レースを集める`;
+    await app.until(".content button", label);
+    await app.until(".content p", `最大で約 ${sent * 4} 件を送ります`);
+  };
+  const all = missing(() => true);
+  await check(all);
+  // 期間で絞ると、その中だけを集める
+  const dates = [...runsOf(winner.playerCode)].filter(([race]) => !collected.has(race)).map(([, run]) => run.date).sort();
+  const from = dates.at(-3)!;
+  assert.ok(missing((date) => date >= from) < all);
+  await app.fill("[aria-label='戦績の開始日']", from);
+  await check(missing((date) => date >= from));
+  await app.fill("[aria-label='戦績の開始日']", day);
+  await app.until(".content h4", "戦績");
+  for (let i = 0; i < 100 && (await app.count(".content button", "まだ集めていない")); i++) await sleep(50);
+  assert.equal(await app.count(".content button", "まだ集めていない"), 0, "集め終えた日だけなら、ボタンは出ない");
+  await app.click(".filter button", "条件を消す");
+  await check(all);
+});
+
 test("2人の比較は、保存した応答から数えた回数と同じ", async () => {
   await openRace(12);
   // いちばん多く同じレースに乗った2人を、対戦成績の表から開く

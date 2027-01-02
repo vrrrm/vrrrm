@@ -6,7 +6,7 @@ use crate::view::{race_key, read_date};
 use collector::{Limits, RunState};
 use jiff::civil::Date;
 use serde::Serialize;
-use store::{DayRow, Job, Priority, Resource};
+use store::{DayRow, Job, Priority, RaceKey, Resource, RunFilter};
 use tauri::State;
 
 /// 期間の指定を間違えて、大量の依頼を並べないための上限
@@ -145,6 +145,19 @@ pub fn collect_gaps(state: State<'_, AppState>, place: Option<i64>, days: usize)
     state.collect(&jobs, Priority::Past)
 }
 
+/// 選手の戦績のうち、まだ集めていないレースを、新しいほうから `races` レース分だけ集める
+#[tauri::command(async)]
+pub fn collect_player(
+    state: State<'_, AppState>,
+    code: String,
+    filter: RunFilter,
+    races: usize,
+) -> Answer<()> {
+    let missing = state.with_store(|s| s.uncollected(&code, &filter))?;
+    let jobs: Vec<Job> = missing.into_iter().take(races).flat_map(whole).map(Job::Fetch).collect();
+    state.collect(&jobs, Priority::Past)
+}
+
 /// 本日の開催の一覧だけを取り直す
 #[tauri::command(async)]
 pub fn fetch_today(state: State<'_, AppState>) -> Answer<()> {
@@ -165,8 +178,11 @@ pub fn fetch_odds(state: State<'_, AppState>, place: i64, date: String, race_no:
 /// 1レース分をすべて取り直す。結果が訂正されたときなどに使う
 #[tauri::command(async)]
 pub fn fetch_race(state: State<'_, AppState>, place: i64, date: String, race_no: i64) -> Answer<()> {
-    let key = race_key(place, &date, race_no)?;
-    state.fetch_now([Resource::Info(key), Resource::Program(key), Resource::Result(key), Resource::Odds(key)])
+    state.fetch_now(whole(race_key(place, &date, race_no)?))
+}
+
+fn whole(race: RaceKey) -> [Resource; 4] {
+    [Resource::Info(race), Resource::Program(race), Resource::Result(race), Resource::Odds(race)]
 }
 
 #[tauri::command(async)]

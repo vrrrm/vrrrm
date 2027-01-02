@@ -344,6 +344,10 @@ export type PlayerDetail = { player: PlayerRow, stats: PlayerStats, byPlace: Arr
  */
 byCar: Array<StatGroup>, byTrack: Array<TrackStats>, pace: Array<PaceStats>, history: History, 
 /**
+ * 条件に合う走のうち、まだレースごと集めていないものの数
+ */
+uncollected: number, 
+/**
  * 条件を付けないときの、この選手のハンデ
  */
 handicaps: Array<number>, profile: Profile | null, memo: string | null, };

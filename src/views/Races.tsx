@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type DayDetail, type DayRow, type RaceRef } from "../api";
-import { ErrorText, FetchButton } from "../components";
+import { CollectButton, ErrorText, FetchButton } from "../components";
 import {
   dayLabel,
   hasAllResults,
@@ -11,7 +11,6 @@ import {
   placeName,
   progressLabel,
   requestCount,
-  sendingTime,
 } from "../format";
 import { useArrows, useQuery, useShared } from "../hooks";
 import RaceLines from "../RaceLines";
@@ -187,7 +186,7 @@ function ResultGaps({ place, ...list }: { place: number | null } & ListProps) {
     <div className="gaps">
       <h3 className="date">結果が足りない日 {data.length} 日</h3>
       <p className="muted">途中の結果のままか、まだ結果のないレースがあります。日を開くと、足りない分を集められます。</p>
-      <GapDays {...list} days={data} fewer="新しい日だけにする" label={progressLabel} />
+      <GapDays {...list} days={data} fewer="新しい日だけにする" label={(d) => `結果 ${d.results}/${d.races}R`} />
     </div>
   );
 }
@@ -234,27 +233,12 @@ function GapDays({ days, label, fewer, race, onSelect }: GapProps) {
 
 /** 何件送ることになるかを、押す前に出す */
 function CollectGaps({ place, days, rest }: { place: number | null; days: DayRow[]; rest: boolean }) {
-  const { status, refresh } = useShared();
-  const [error, setError] = useState<string | null>(null);
   const count = days.reduce((sum, d) => sum + requestCount(d), 0);
-  const left = status ? Math.max(0, status.dailyLimit - status.sentToday) : count;
-  const start = () => {
-    setError(null);
-    api.collectGaps(place, days.length).then(refresh, (e) => setError(String(e)));
-  };
   return (
-    <>
-      <button type="button" onClick={start} disabled={status?.state === "running"}>
-        {rest && "古い "}
-        {days.length} 日分をまとめて集める
-      </button>
-      <p className="muted">
-        最大で約 {count.toLocaleString()} 件を送ります({sendingTime(count)})。
-        {count > left &&
-          `今日送れるのは、あと ${left.toLocaleString()} 件です。残りは、日付が変わってから「データ収集」で再開できます。`}
-      </p>
-      <ErrorText>{error}</ErrorText>
-    </>
+    <CollectButton count={count} onCollect={() => api.collectGaps(place, days.length)}>
+      {rest && "古い "}
+      {days.length} 日分をまとめて集める
+    </CollectButton>
   );
 }
 

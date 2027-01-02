@@ -86,6 +86,7 @@ fn main() {
             collect::collect_recent,
             collect::collect_range,
             collect::collect_gaps,
+            collect::collect_player,
             collect::fetch_today,
             collect::fetch_recent,
             collect::fetch_odds,
