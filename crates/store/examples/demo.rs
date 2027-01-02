@@ -9,7 +9,7 @@
 
 use jiff::ToSpan;
 use jiff::civil::{Date, DateTime};
-use parse::fixtures::make_partial;
+use parse::fixtures::{make_partial, make_void, mark_all_absent};
 use serde_json::{Map, Value, json};
 use std::error::Error;
 use std::path::PathBuf;
@@ -61,6 +61,8 @@ const MEETINGS: [i64; 16] = [4, 6, 5, 2, 3, 4, 5, 6, 3, 2, 4, 5, 6, 3, 2, 3];
 const COLLECTED: [usize; 4] = [4, 8, 13, 15];
 /// 一昨日のうち、オッズを取り逃したレース
 const MISSED_ODDS: [usize; 3] = [4, 5, 9];
+/// 一昨日のうち、1周で不成立になったレース
+const VOIDED: usize = 6;
 /// ナイターだった開催。最終日の 12R だけ、距離が長い
 const NIGHT: usize = 13;
 /// その最終日のうち、走り終えてすぐに取ったので、途中の結果のままのレース
@@ -146,6 +148,8 @@ struct Run {
     trial: Option<f64>,
     st: Option<f64>,
     is_final: bool,
+    /// レースが不成立になったか
+    voided: bool,
 }
 
 struct Day {
@@ -283,9 +287,18 @@ impl Demo {
             while last_day && race.no == RACES && !outcome.laps[0][4..].contains(&outcome.laps[6][0]) {
                 outcome = self.go(day, race, special);
             }
+            let voided = newest && day.day_no == 2 && race.no == VOIDED;
+            if voided {
+                // 1台の転倒に巻き込まれて止まった。事故が付くのは、その1台だけ
+                for run in &mut outcome.runs {
+                    (run.order, run.time, run.accident, run.voided) = (9, None, None, true);
+                }
+                outcome.runs[4].accident = Some("他落");
+            }
             if let Some(mut program) = program {
                 let key = RaceKey::new(day.place, date, i64::try_from(race.no)?)?;
-                self.store.ingest(&Resource::Info(key), &info(day, race.no, true), fetched)?;
+                // 不成立のレースには、発走時の天候がないことがある
+                self.store.ingest(&Resource::Info(key), &info(day, race.no, !voided), fetched)?;
                 let missed = newest && day.day_no == 2 && MISSED_ODDS.contains(&race.no);
                 let absent = outcome.runs.iter().position(|r| r.accident == Some("欠責"));
                 let mut chance = race.chance.clone();
@@ -294,6 +307,11 @@ impl Demo {
                     program["playerList"][i]["absent"] = json!("K");
                     program["playerList"][i]["trialRunTime"] = json!("");
                 }
+                if voided {
+                    // オッズもすべて空になる
+                    mark_all_absent(&mut program);
+                    chance.fill(0.0);
+                }
                 if special == NOTED {
                     program["playerList"][RETRIAL - 1]["trialRetryCode"] = json!(1);
                 }
@@ -301,19 +319,22 @@ impl Demo {
                 if last_day && race.no == RACES {
                     self.watch_odds(key, &chance)?;
                 }
-                if !missed {
-                    self.store.ingest(&Resource::Odds(key), &odds(&chance, fetched), fetched)?;
-                }
                 let mut result = self.result(race, &outcome, &chance);
+                if voided {
+                    make_void(&mut result);
+                }
                 if special == NOTED {
                     note(&mut result);
                 }
-                let mut fetched = fetched;
+                let mut seen = fetched;
                 if day.night && race.no == PARTIAL {
                     make_partial(&mut result);
-                    fetched = date.at(21, 0, 0, 0);
+                    seen = date.at(21, 0, 0, 0);
                 }
-                self.store.ingest(&Resource::Result(key), &result, fetched)?;
+                self.store.ingest(&Resource::Result(key), &result, seen)?;
+                if !missed {
+                    self.store.ingest(&Resource::Odds(key), &odds(&chance, fetched), fetched)?;
+                }
             }
             for (&rider, run) in race.riders.iter().zip(outcome.runs) {
                 self.riders[rider].runs.push(run);
@@ -429,6 +450,7 @@ impl Demo {
                     trial: race.trial[car].filter(|_| st[car].is_some()),
                     st: st[car],
                     is_final: day.day_no == 3 && race.no == RACES,
+                    voided: false,
                 }
             })
             .collect();
@@ -474,7 +496,7 @@ impl Demo {
                 "runCount": within(90).count(),
                 "winCount": within(90).filter(|run| run.is_final && run.order == 1).count(),
                 "advanceFinalCount": within(90).filter(|run| run.is_final).count(),
-                "latest10OrderCount": {"1": nth(1), "2": nth(2), "3": nth(3), "ohter": last10.len() - top(last10, 3)}
+                "latest10OrderCount": {"1": nth(1), "2": nth(2), "3": nth(3), "ohter": last10.iter().filter(|run| !run.voided).count() - top(last10, 3)}
             });
             // 通算は、作った過去より前の分を足す
             let years = 38 - r.graduation;
@@ -734,9 +756,10 @@ fn info(day: &Day, race_no: usize, run: bool) -> Value {
 }
 
 fn past_run(run: &Run) -> Value {
+    let order = if run.voided && run.accident.is_none() { 0 } else { run.order };
     let mut v = json!({
-        "raceDate": run.date.to_string(), "raceNo": run.race_no, "order": run.order.to_string(),
-        "accidentName": run.accident, "materializedName": null, "raceClassCode": 1,
+        "raceDate": run.date.to_string(), "raceNo": run.race_no, "order": order.to_string(),
+        "accidentName": run.accident, "materializedName": run.voided.then_some("不成立"), "raceClassCode": 1,
         "raceTime": format!("{:.3}", run.time.unwrap_or(0.0)), "trialTime": format!("{:.2}", run.trial.unwrap_or(0.0)),
         "stTime": seconds(run.st, 2), "situationCode": run.situation, "startedCode": null, "trialRetryCode": null
     });

@@ -17,6 +17,8 @@ pub struct RaceLine {
     pub has_result: bool,
     /// 結果がまだ途中か
     pub partial: bool,
+    /// 不成立か。中止を含む。着順も払戻もない
+    pub voided: bool,
     /// 3着まで。同着があるので、3台とは限らない
     pub top: Vec<TopRider>,
     /// 頼まれた賭式と額に合う払戻だけ
@@ -47,7 +49,7 @@ impl Store {
         let mut race = self.conn.prepare_cached(&format!(
             "SELECT r.place_code, r.race_date, r.race_no, r.race_name, r.start_time,
                     EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id), {PARTIAL_RESULT},
-                    EXISTS (SELECT 1 FROM user_race_memos n WHERE n.race_id = r.race_id)
+                    EXISTS (SELECT 1 FROM user_race_memos n WHERE n.race_id = r.race_id), voided
                FROM races r WHERE r.race_id = ?1"
         ))?;
         let mut top = self.conn.prepare_cached(
@@ -69,6 +71,7 @@ impl Store {
                         has_result: r.get(5)?,
                         partial: r.get(6)?,
                         has_memo: r.get(7)?,
+                        voided: r.get(8)?,
                         top: Vec::new(),
                         payouts: Vec::new(),
                     })
@@ -84,7 +87,9 @@ impl Store {
                         })
                     })?
                     .collect::<Result<_, _>>()?;
-                line.payouts = self.payouts(*id, bet, min)?;
+                if !line.voided {
+                    line.payouts = self.payouts(*id, bet, min)?;
+                }
                 Ok(line)
             })
             .collect()

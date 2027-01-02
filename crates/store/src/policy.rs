@@ -109,7 +109,7 @@ pub(crate) fn record(
     let state = match resource.race() {
         Some(race) if blank => {
             let limit = race.date.saturating_add(Span::new().days(EMPTY_RETRY_DAYS));
-            if now.date() > limit { "gone" } else { "empty" }
+            if now.date() > limit || odds_are_void(conn, resource, race)? { "gone" } else { "empty" }
         }
         Some(race) if racing_day(now) > race.date => "final",
         None if blank => "empty",
@@ -128,6 +128,14 @@ pub(crate) fn record(
         (resource.to_string(), state, raw_id, stamp(now), parsed_by, blank),
     )?;
     Ok(())
+}
+
+/// 不成立になったレースのオッズは、公式サイトから消えていて、待っても出てこない
+fn odds_are_void(conn: &Connection, resource: &Resource, race: &RaceKey) -> Result<bool, StoreError> {
+    Ok(matches!(resource, Resource::Odds(_))
+        && conn
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM races WHERE race_id = ?1 AND voided)")?
+            .query_row([race.id()], |r| r.get(0))?)
 }
 
 pub(crate) fn should_fetch(

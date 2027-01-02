@@ -87,7 +87,7 @@ impl Store {
         let mut riders: BTreeMap<String, MeetingRider> = BTreeMap::new();
         let mut stmt = self.conn.prepare_cached(
             "SELECT player_code, COALESCE(p.name, player_code), p.home_place_code,
-                    r.race_id, r.finish_order, r.accident_name
+                    r.race_id, r.finish_order, r.accident_name, r.voided
                FROM player_runs r LEFT JOIN players p USING (player_code)
               WHERE r.race_id >= ?1 AND r.race_id < ?2 AND r.race_id / 100 % 10 = ?3
               ORDER BY r.race_id",
@@ -101,6 +101,7 @@ impl Store {
                 race_no: key.race_no.into(),
                 finish_order: r.get(4)?,
                 accident_name: r.get(5)?,
+                voided: r.get(6)?,
             };
             if !held(&run.date) {
                 continue;

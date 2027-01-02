@@ -1,4 +1,4 @@
-import type { DayRow, Imported, PayoutRow, ResultView } from "./api";
+import type { DayRow, HistoryRow, Imported, PayoutRow, ResultView } from "./api";
 
 export const PLACES: readonly (readonly [number, string])[] = [
   [2, "川口"],
@@ -169,9 +169,12 @@ export function payoutLabel({ refundYen, typeName }: Pick<PayoutRow, "refundYen"
   return typeName && typeName !== "通常" ? `${yen} (${typeName})` : yen;
 }
 
-/** 着順の欄。着がなければ、事故や欠車の名前 */
-export const finishLabel = (order: number | null, accident: string | null) =>
-  order !== null ? String(order) : (accident ?? "着なし");
+/** 着順の欄。着がなければ、事故や欠車の名前。不成立のレースでは、事故の付いた走も数えないので、そのことを添える */
+export function finishLabel(run: Pick<HistoryRow, "finishOrder" | "accidentName" | "voided">): string {
+  if (run.finishOrder !== null) return String(run.finishOrder);
+  if (!run.voided) return run.accidentName ?? "着なし";
+  return run.accidentName ? `${run.accidentName}(不成立)` : "不成立";
+}
 
 /** 着のほかに残しておきたいこと。スタートの反則、競走戒告、再試走 */
 export const raceNotes = ({ foulCode, warned, retrial }: Pick<ResultView, "foulCode" | "warned" | "retrial">) =>

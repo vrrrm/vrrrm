@@ -88,9 +88,13 @@ test("着順どおりに当てる賭式だけ矢印でつなぐ", () => {
 });
 
 test("着のない選手には理由を出す", () => {
-  assert.equal(finishLabel(1, null), "1");
-  assert.equal(finishLabel(null, "落車"), "落車");
-  assert.equal(finishLabel(null, null), "着なし");
+  const label = (finishOrder: number | null, accidentName: string | null, voided = false) =>
+    finishLabel({ finishOrder, accidentName, voided });
+  assert.equal(label(1, null), "1");
+  assert.equal(label(null, "落車"), "落車");
+  assert.equal(label(null, null), "着なし");
+  assert.equal(label(null, null, true), "不成立");
+  assert.equal(label(null, "他落", true), "他落(不成立)");
 });
 
 test("名前の空白を1つにそろえる", () => {

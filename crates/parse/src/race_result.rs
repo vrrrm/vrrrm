@@ -47,6 +47,13 @@ pub struct RaceResult {
     pub payouts: Vec<Payout>,
 }
 
+impl RaceResult {
+    /// レースが不成立か。どの賭式も不成立になる。中止のレースも、結果の応答では「不成立」
+    pub fn voided(&self) -> bool {
+        !self.payouts.is_empty() && self.payouts.iter().all(|p| p.type_name.as_deref() == Some("不成立"))
+    }
+}
+
 pub(crate) fn parse(body: &Value) -> Result<RaceResult, ParseError> {
     let warned: Vec<i64> = body
         .get("warningPlayerList")
@@ -100,6 +107,8 @@ fn payouts(body: &Value) -> Vec<Payout> {
             let cars: Vec<String> = ["carNo", "1thCarNo", "2thCarNo", "3thCarNo"]
                 .iter()
                 .filter_map(|k| item.get(*k).and_then(to_int))
+                // 不成立の賭式には、買い目がない代わりに 0 が入っている
+                .filter(|n| *n > 0)
                 .map(|n| n.to_string())
                 .collect();
             out.push(Payout {
@@ -108,7 +117,7 @@ fn payouts(body: &Value) -> Vec<Payout> {
                 combo: (!cars.is_empty()).then(|| cars.join("-")),
                 finish_order: int(item, "order"),
                 refund_yen: int(item, "refund"),
-                popularity: int(item, "pop"),
+                popularity: int(item, "pop").filter(|n| *n > 0),
                 votes: int(item, "refundVotes"),
                 type_code: int(group, "typeCode"),
                 type_name: text(group, "typeName"),
@@ -152,6 +161,28 @@ mod tests {
         // 試走での注意は、公式の結果のページにも出ていない
         body["trialWarningPlayerList"] = json!([{"carNo": 2, "playerName": "架空　二郎"}]);
         assert_eq!(warned(&body), [7]);
+    }
+
+    #[test]
+    fn a_race_that_did_not_stand_has_no_places_and_no_payouts() {
+        let mut body = fixtures::result(&fixtures::key(1));
+        assert!(!parse(&body).unwrap().voided());
+        fixtures::add_accident(&mut body, 7);
+        // 1つの賭式だけが不成立でも、レースは成立している
+        let one = body["refundInfo"]["rt3"].clone();
+        body["refundInfo"]["rt3"] = json!({"typeCode": 3, "typeName": "不成立", "list": [{"1thCarNo": 0}]});
+        assert!(!parse(&body).unwrap().voided());
+        body["refundInfo"]["rt3"] = one;
+
+        fixtures::make_void(&mut body);
+        let r = parse(&body).unwrap();
+        assert!(r.voided());
+        assert!(r.rows.iter().all(|row| row.finish_order.is_none() && row.race_ms.is_none()));
+        assert_eq!(r.rows[7].accident_name.as_deref(), Some("落車"));
+        assert_eq!(r.payouts.len(), 7);
+        for p in &r.payouts {
+            assert_eq!((&p.combo, p.popularity, p.refund_yen), (&None, None, None), "{}", p.bet_type);
+        }
     }
 
     #[test]

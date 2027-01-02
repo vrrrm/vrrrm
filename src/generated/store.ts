@@ -199,7 +199,11 @@ meeting: Array<MeetingRun>, };
 /**
  * お気に入りの選手の1走。出走表を集めてある分だけ
  */
-export type FavoriteRun = { place: number, date: string, raceNo: number, raceName: string | null, startTime: string | null, carNo: number, playerCode: string, playerName: string, handicapM: number | null, absent: boolean, hasResult: boolean, finishOrder: number | null, accidentName: string | null, };
+export type FavoriteRun = { place: number, date: string, raceNo: number, raceName: string | null, startTime: string | null, carNo: number, playerCode: string, playerName: string, handicapM: number | null, absent: boolean, hasResult: boolean, finishOrder: number | null, accidentName: string | null, 
+/**
+ * レースが不成立か。中止を含む
+ */
+voided: boolean, };
 
 /**
  * 2連対率と、その元になった数
@@ -212,7 +216,11 @@ export type History = {
  */
 rows: Array<HistoryRow>, total: number, };
 
-export type HistoryRow = { place: number, date: string, raceNo: number, finishOrder: number | null, accidentName: string | null, carNo: number | null, raceMs: number | null, trialMs: number | null, stMs: number | null, 
+export type HistoryRow = { place: number, date: string, raceNo: number, finishOrder: number | null, accidentName: string | null, 
+/**
+ * レースが不成立か。中止を含む
+ */
+voided: boolean, carNo: number | null, raceMs: number | null, trialMs: number | null, stMs: number | null, 
 /**
  * 発走したときの走路状態のコード
  */
@@ -284,7 +292,11 @@ rank: string | null,
  */
 runs: Array<MeetingRun>, };
 
-export type MeetingRun = { date: string, raceNo: number, finishOrder: number | null, accidentName: string | null, };
+export type MeetingRun = { date: string, raceNo: number, finishOrder: number | null, accidentName: string | null, 
+/**
+ * レースが不成立か。中止を含む
+ */
+voided: boolean, };
 
 export type MemoPage = { 
 /**
@@ -463,6 +475,10 @@ versus: Array<Versus>, results: Array<ResultView>,
  */
 partial: boolean, 
 /**
+ * 不成立か。中止を含む。着順がなく、周回の順位と払戻も出さない
+ */
+voided: boolean, 
+/**
  * ゴールの順。周回の順位がなければ空
  */
 laps: Array<LapLine>, payouts: Array<PayoutRow>, odds: OddsView | null, 
@@ -476,6 +492,10 @@ export type RaceLine = { place: number, date: string, raceNo: number, raceName: 
  * 結果がまだ途中か
  */
 partial: boolean, 
+/**
+ * 不成立か。中止を含む。着順も払戻もない
+ */
+voided: boolean, 
 /**
  * 3着まで。同着があるので、3台とは限らない
  */
@@ -575,7 +595,11 @@ raceName?: string, carNo?: number, handicap?: number,
  */
 track?: number, grade?: string, trouble?: Trouble, };
 
-export type SearchRow = { place: number, date: string, raceNo: number, title: string | null, raceName: string | null, finishOrder: number | null, accidentName: string | null, carNo: number, playerCode: string, playerName: string, raceMs: number | null, stMs: number | null, foulCode: string | null, warned: boolean, retrial: boolean, };
+export type SearchRow = { place: number, date: string, raceNo: number, title: string | null, raceName: string | null, finishOrder: number | null, accidentName: string | null, 
+/**
+ * レースが不成立か。中止を含む
+ */
+voided: boolean, carNo: number, playerCode: string, playerName: string, raceMs: number | null, stMs: number | null, foulCode: string | null, warned: boolean, retrial: boolean, };
 
 /**
  * 場または車番ごとの集計

@@ -10,6 +10,9 @@ use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+/// 欠車か(`e` は `entries`)。不成立のレースでは、走った選手も含めて全員に同じ印が付くので、欠車とみなさない
+pub(super) const ABSENT: &str =
+    "(e.absent AND EXISTS (SELECT 1 FROM entries o WHERE o.race_id = e.race_id AND NOT o.absent))";
 /// 再試走のタイムか(`e` は `entries`)。公式の結果のページで「再」と付くのは、コードが 1 の車。欠車は 5
 pub(super) const RETRIAL: &str = "COALESCE(e.trial_retry_code = 1, 0)";
 
@@ -55,6 +58,8 @@ pub struct MeetingRun {
     pub race_no: i64,
     pub finish_order: Option<i64>,
     pub accident_name: Option<String>,
+    /// レースが不成立か。中止を含む
+    pub voided: bool,
 }
 
 /// 2連対率と、その元になった数
@@ -273,6 +278,8 @@ pub struct RaceDetail {
     pub results: Vec<ResultView>,
     /// 結果がまだ途中か。上位だけで、タイムが入っていないことがある
     pub partial: bool,
+    /// 不成立か。中止を含む。着順がなく、周回の順位と払戻も出さない
+    pub voided: bool,
     /// ゴールの順。周回の順位がなければ空
     pub laps: Vec<LapLine>,
     pub payouts: Vec<PayoutRow>,
@@ -290,7 +297,7 @@ impl Store {
                 "SELECT race_name, distance_m, {PARTIAL_RESULT},
                         pre_weather, pre_temp, pre_humid, pre_road_temp, pre_situation,
                         race_weather, race_temp, race_humid, race_road_temp, race_situation,
-                        (SELECT checked_at FROM resource_state WHERE resource = ?2)
+                        (SELECT checked_at FROM resource_state WHERE resource = ?2), voided
                    FROM races r WHERE race_id = ?1"
             ))?
             .query_row((race.id(), Resource::Info(*race).to_string()), |r| {
@@ -310,6 +317,7 @@ impl Store {
                     race_name: r.get(0)?,
                     distance_m: r.get(1)?,
                     partial: r.get(2)?,
+                    voided: r.get(14)?,
                     start_time: None,
                     vote_close_time: None,
                     times_checked_at: None,
@@ -331,8 +339,10 @@ impl Store {
         detail.entries = self.entries(race)?;
         detail.versus = self.versus(race)?;
         detail.results = self.results(race)?;
-        detail.laps = self.laps(race)?;
-        detail.payouts = self.payouts(race.id(), None, None)?;
+        if !detail.voided {
+            detail.laps = self.laps(race)?;
+            detail.payouts = self.payouts(race.id(), None, None)?;
+        }
         detail.odds = self.odds(race)?;
         if let Some(time) = self.race_time(race)? {
             (detail.start_time, detail.vote_close_time) = (time.start, time.close);
@@ -346,7 +356,7 @@ impl Store {
     fn entries(&self, race: &RaceKey) -> Result<Vec<EntryRow>, StoreError> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT e.car_no, e.player_code, p.name, e.age, e.rank, e.handicap_m, e.bike_class, e.bike_name,
-                    p.graduation, p.home_place_code, e.trial_ms, e.absent, {RETRIAL}
+                    p.graduation, p.home_place_code, e.trial_ms, {ABSENT}, {RETRIAL}
                FROM entries e JOIN players p USING (player_code) WHERE e.race_id = ?1 ORDER BY e.car_no"
         ))?;
         let rows = stmt.query_map([race.id()], |r| {
@@ -395,7 +405,7 @@ impl Store {
         let Some(start) = start.and_then(|s| s.parse().ok()) else { return Ok(Vec::new()) };
         let first = RaceKey { date: start, race_no: 1, ..*race };
         let mut stmt = self.conn.prepare_cached(
-            "SELECT e.car_no, r.race_id, r.finish_order, r.accident_name
+            "SELECT e.car_no, r.race_id, r.finish_order, r.accident_name, r.voided
                FROM entries e JOIN player_runs r USING (player_code)
               WHERE e.race_id = ?1 AND r.race_id >= ?2 AND r.race_id < ?1 AND r.race_id / 100 % 10 = ?3
               ORDER BY e.car_no, r.race_id",
@@ -411,6 +421,7 @@ impl Store {
                     race_no: key.race_no.into(),
                     finish_order: r.get(2)?,
                     accident_name: r.get(3)?,
+                    voided: r.get(4)?,
                 },
             ));
         }

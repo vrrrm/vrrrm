@@ -137,7 +137,7 @@ fn players() -> Value {
 }
 
 fn profile() -> Value {
-    json!({"profile": {"playerNameEn": "KAKU", "hobbyList": ["架空"]}, "titleList": [{"title": "架空杯"}]})
+    json!({"profile": {"playerNameEn": "KAKU", "hobbyList": ["架空"]}, "winTitleList": [{"gradeName": "SG", "titleList": [{"title": "架空杯"}]}]})
 }
 
 /// `normal` を取り込んだところへ、`resource` の `at` を変えたものを続けて取り込む。

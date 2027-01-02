@@ -424,7 +424,11 @@ fn runs_without_a_race_are_not_counted() {
         json!({"raceDate": day, "placeCode": 3, "raceNo": 10, "order": order, "accidentName": accident,
             "raceTime": "0.000", "trialTime": trial, "stTime": st})
     };
+    // 不成立のレースで事故の付いた走。公式の近10走の数にも入っていない
+    let mut fell_in_void = run("2026-12-22", "9", Some("他落"), "3.40", Some("0.15"));
+    fell_in_void["materializedName"] = json!("不成立");
     program["latest3List"]["0004"] = json!([
+        fell_in_void,
         run("2026-12-25", "0", None, "3.40", Some("0.15")), // 不成立
         run("2026-12-24", "9", Some("欠責"), "0.00", None), // 欠車
         run("2026-12-23", "9", Some("反妨"), "3.50", Some("0.20")), // 走ったうえでの失格

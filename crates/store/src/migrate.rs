@@ -8,6 +8,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_player_memos.sql"),
     include_str!("../migrations/0004_alerts.sql"),
     include_str!("../migrations/0005_warnings.sql"),
+    include_str!("../migrations/0006_voided.sql"),
 ];
 
 pub(crate) fn run(conn: &mut Connection) -> Result<(), StoreError> {

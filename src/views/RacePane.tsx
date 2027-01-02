@@ -152,7 +152,7 @@ function Race({ place, date, raceNo, detail: r, odds, bet, history, historyError
         {r.results.length > 0 && <OfficialPage place={place} date={date} raceNo={raceNo} />}
       </div>
       <RaceDeadline place={place} date={date} raceNo={raceNo} time={r.voteCloseTime} checkedAt={r.timesCheckedAt} />
-      <WeatherLine race={r} />
+      <WeatherLine race={r} date={date} />
 
       <h4>結果</h4>
       {r.partial && (
@@ -160,7 +160,12 @@ function Race({ place, date, raceNo, detail: r, odds, bet, history, historyError
           途中の結果です。上位の車だけで、タイムなどが入っていないことがあります。残りが出ていれば、「このレースを取り直す」で入ります。
         </p>
       )}
-      {r.results.length > 0 ? <Results rows={r.results} /> : <p className="muted">結果はまだありません。</p>}
+      {r.voided && (
+        <p role="status">
+          このレースは不成立です。着順と払戻金はなく、投票は返還になりました。成績にも数えません。
+        </p>
+      )}
+      {r.results.length > 0 ? <Results rows={r.results} voided={r.voided} /> : <p className="muted">結果はまだありません。</p>}
       <LapChart laps={r.laps} results={r.results} />
       <div className="columns">
         {r.payouts.length > 0 && (
@@ -175,6 +180,7 @@ function Race({ place, date, raceNo, detail: r, odds, bet, history, historyError
           onTab={onTab}
           jobs={[`odds/${key}`]}
           onFetch={() => api.fetchOdds(place, date, raceNo)}
+          voided={r.voided}
           shown={few ? null : shown}
           onShow={(next) => setPicked((now) => ({ ...now, [bet]: next }))}
         />
@@ -236,16 +242,22 @@ function weatherFacts(w: Weather): string {
   return facts.filter(Boolean).join(" / ");
 }
 
-/** 発走時の天候。まだなければ、取ったときの場の天候を、いつのものかを添えて出す */
-function WeatherLine({ race: r }: { race: RaceDetail }) {
+/**
+ * 発走時の天候。なければ、場の天候を出す。当日に取ったものなら、いつのものかを添える。
+ * 後の日に取った、中止のレースなどの値は、取ったときではなく当日のもの
+ */
+function WeatherLine({ race: r, date }: { race: RaceDetail; date: string }) {
   const atStart = weatherFacts(r.atStart);
   const latest = weatherFacts(r.before);
   if (!atStart && !latest) return null;
-  const at = r.beforeCheckedAt && `(${timeLabel(r.beforeCheckedAt)} 時点)`;
-  return <p className="muted weather">{atStart ? `発走時: ${atStart}` : `場の天候${at ?? ""}: ${latest}`}</p>;
+  const at = r.beforeCheckedAt?.startsWith(date) && `(${timeLabel(r.beforeCheckedAt)} 時点)`;
+  return <p className="muted weather">{atStart ? `発走時: ${atStart}` : `場の天候${at || ""}: ${latest}`}</p>;
 }
 
-function Results({ rows }: { rows: RaceDetail["results"] }) {
+/** 不成立だったことは表の上に1度だけ出すので、備考には事故だけを書く */
+function Results({ rows, voided }: { rows: RaceDetail["results"]; voided: boolean }) {
+  const reason = (r: RaceDetail["results"][number]) =>
+    r.finishOrder === null && (voided ? r.accidentName : finishLabel({ ...r, voided }));
   return (
     <table className="results">
       <thead>
@@ -276,7 +288,7 @@ function Results({ rows }: { rows: RaceDetail["results"] }) {
             <td className="num">{seconds(r.trialMs, 2)}</td>
             <td className="num">{seconds(r.raceMs, 3)}</td>
             <td className="num">{seconds(r.stMs, 2)}</td>
-            <td>{[r.finishOrder === null && finishLabel(null, r.accidentName), raceNotes(r)].filter(Boolean).join("、")}</td>
+            <td>{[reason(r), raceNotes(r)].filter(Boolean).join("、")}</td>
           </tr>
         ))}
       </tbody>
@@ -350,10 +362,9 @@ function Entries({ rows }: { rows: RaceDetail["entries"] }) {
 
 /** 1日分の着順。走っていない日も、場所を空けておく */
 function MeetingDay({ runs }: { runs: RaceDetail["entries"][number]["meeting"] }) {
-  const label = (run: (typeof runs)[number]) => finishLabel(run.finishOrder, run.accidentName);
   return (
     <span className="slot" title={runs.map((run) => `${dayLabel(run.date)} ${run.raceNo}R`).join("、") || undefined}>
-      {runs.map(label).join("・") || "-"}
+      {runs.map(finishLabel).join("・") || "-"}
     </span>
   );
 }
@@ -394,12 +405,14 @@ interface OddsProps {
   onTab: (bet: string) => void;
   jobs: string[];
   onFetch: () => Promise<void>;
+  /** レースが不成立か */
+  voided: boolean;
   /** 推移に出している買い目。すべて出しているときは `null` で、選ぶ欄を出さない */
   shown: string[] | null;
   onShow: (shown: string[]) => void;
 }
 
-function Odds({ odds, bet, onTab, jobs, onFetch, shown, onShow }: OddsProps) {
+function Odds({ odds, bet, onTab, jobs, onFetch, voided, shown, onShow }: OddsProps) {
   const pick = (combo: string, label: string) => {
     const on = shown?.includes(combo) ?? false;
     return (
@@ -422,7 +435,14 @@ function Odds({ odds, bet, onTab, jobs, onFetch, shown, onShow }: OddsProps) {
         </FetchButton>
         {odds && <span className="muted">{timeLabel(odds.checkedAt)} 時点</span>}
       </div>
-      {!bet && <p className="muted">保存したオッズはありません。公式サイトに残っていれば、「オッズを取り直す」で集められます。</p>}
+      {!bet && (
+        <p className="muted">
+          保存したオッズはありません。
+          {voided
+            ? "不成立になったレースのオッズは、公式サイトからも消えています。"
+            : "公式サイトに残っていれば、「オッズを取り直す」で集められます。"}
+        </p>
+      )}
       {odds && bet && (
         <>
           <div className="chips">

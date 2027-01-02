@@ -72,7 +72,7 @@ function Runs({ day, runs, onOpen }: { day: MeetingDay; runs: MeetingRider["runs
   const today = runs.filter((run) => run.date === day.day.date);
   if (today.length === 0) return <span className="muted">-</span>;
   return today.map((run) => {
-    const label = finishLabel(run.finishOrder, run.accidentName);
+    const label = finishLabel(run);
     return (
       <span key={run.raceNo} className="run">
         {day.races.includes(run.raceNo) ? (

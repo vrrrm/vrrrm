@@ -412,6 +412,58 @@ fn fouls_warnings_and_retrials_are_kept_for_each_rider() {
     assert_eq!((r.laps[0].car_no, r.laps[0].ranks[6]), (4, Some(1)), "ゴールした順は、着がなくても残す");
 }
 
+/// 形は、2026-12-25 と 2026-10-24 の実際の応答と同じ
+#[test]
+fn a_race_that_did_not_stand_is_shown_as_such_everywhere() {
+    let mut s = store();
+    s.set_favorite("0001", true, later()).unwrap();
+    let race = key(3, 26, 1);
+    let mut program = fixtures::program(&race);
+    fixtures::mark_all_absent(&mut program);
+    s.ingest(&Resource::Program(race), &program, later()).unwrap();
+    // 結果がまだなくても、全員に付いた印は欠車とみなさない
+    assert!(s.race(&race).unwrap().unwrap().entries.iter().all(|e| !e.absent));
+
+    let before = s.player("0001", &RunFilter::default(), None).unwrap().unwrap();
+    let mut result = fixtures::result(&race);
+    // 0001 は8着だった。事故が付いていても、成績に数えない
+    fixtures::add_accident(&mut result, 7);
+    fixtures::make_void(&mut result);
+    s.ingest(&Resource::Result(race), &result, later()).unwrap();
+
+    let r = s.race(&race).unwrap().unwrap();
+    assert!(r.voided && !r.partial);
+    assert_eq!((r.results.len(), r.laps.len(), r.payouts.len()), (8, 0, 0));
+    assert!(r.entries.iter().all(|e| !e.absent));
+
+    let after = s.player("0001", &RunFilter::default(), None).unwrap().unwrap();
+    assert_eq!(after.stats.runs, before.stats.runs - 1);
+    assert_eq!(after.stats.accidents, before.stats.accidents);
+    assert_eq!(after.pace, []);
+    let run = &after.history.rows[0];
+    assert_eq!((&run.date[..], run.accident_name.as_deref()), ("2026-12-26", Some("落車")));
+    assert!(run.voided && !run.counted);
+    assert!(after.history.rows[1..].iter().all(|r| !r.voided));
+
+    let line = &s.day(3, day(26)).unwrap().unwrap().races[0];
+    assert!(line.voided && line.has_result && line.top.is_empty() && line.payouts.is_empty());
+    let page = s.search(&SearchQuery { player: Some("0001".into()), ..SearchQuery::default() }).unwrap();
+    assert!(page.rows[0].voided);
+    let met = s.compare(["0001", "0002"], &RunFilter::default()).unwrap().unwrap().met;
+    assert!(met.iter().all(|[a, _]| a.date != "2026-12-26"), "{met:?}");
+    let rider = |s: &Store| {
+        let riders = s.meeting(3, day(26), later()).unwrap().unwrap().riders;
+        riders.into_iter().find(|r| r.code == "0001").unwrap().runs.pop().unwrap()
+    };
+    assert!(rider(&s).voided);
+    let favorite = &s.today(morning(26)).unwrap().favorites.unwrap()[0];
+    assert!(favorite.voided && favorite.has_result && !favorite.absent);
+
+    // 取り直して成立していれば、元に戻る
+    s.ingest(&Resource::Result(race), &fixtures::result(&race), later()).unwrap();
+    assert!(!s.race(&race).unwrap().unwrap().voided && !rider(&s).voided);
+}
+
 #[test]
 fn laps_are_lined_up_by_car() {
     let mut s = store();
@@ -1118,6 +1170,27 @@ fn missing_odds_are_noticed_while_they_can_still_be_fetched() {
     assert_eq!(odds_of(&s, gone), (11, isesaki(&["12-26"])));
     s.ingest(&Resource::Odds(key(3, 26, 12)), &fixtures::odds(), gone).unwrap();
     assert_eq!(odds_of(&s, gone), (12, vec![]));
+}
+
+/// 不成立になると、公式サイトからオッズが消える。待っても出てこない
+#[test]
+fn odds_of_a_race_that_did_not_stand_are_not_waited_for() {
+    let mut s = store();
+    let (race, other) = (key(3, 26, 3), key(3, 26, 4));
+    let mut void = fixtures::result(&race);
+    fixtures::make_void(&mut void);
+    s.ingest(&Resource::Result(race), &void, later()).unwrap();
+    s.ingest(&Resource::Result(other), &fixtures::result(&other), later()).unwrap();
+    for race in [race, other] {
+        s.mark_empty(&Resource::Odds(race), later()).unwrap();
+    }
+    assert_eq!(odds_of(&s, later()).0, 1);
+    let tomorrow = later().saturating_add(2.days());
+    assert!(!s.should_fetch(&Resource::Odds(race), tomorrow).unwrap());
+    assert!(s.should_fetch(&Resource::Odds(other), tomorrow).unwrap());
+    // 消えるのはオッズだけ
+    s.mark_empty(&Resource::Program(race), later()).unwrap();
+    assert!(s.should_fetch(&Resource::Program(race), tomorrow).unwrap());
 }
 
 #[test]

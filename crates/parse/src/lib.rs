@@ -27,7 +27,7 @@ pub use schedule::{ComingMeeting, LiveInfo, Meeting, MeetingDays, RaceDay, comin
 use serde_json::Value;
 
 /// 解析の仕方を変えたら上げる。上がると、保存済みの原本から表を作り直す。
-pub const PARSER_VERSION: i64 = 3;
+pub const PARSER_VERSION: i64 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {

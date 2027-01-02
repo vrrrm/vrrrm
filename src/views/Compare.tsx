@@ -75,7 +75,7 @@ function Met({ data: { met, ahead, tied }, names, filtered }: { data: Comparison
   const finished = ahead[0] + ahead[1] + tied;
   const run = (r: HistoryRow) => (
     <>
-      <td>{finishLabel(r.finishOrder, r.accidentName)}</td>
+      <td>{finishLabel(r)}</td>
       <td className="num">{r.handicapM !== null && `${r.handicapM}m`}</td>
       <td className="num">{seconds(r.trialMs, 2)}</td>
       <td className="num">{seconds(r.raceMs, 3)}</td>

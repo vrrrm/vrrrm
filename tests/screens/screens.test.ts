@@ -58,14 +58,14 @@ function runsOf(code: string): Map<string, Run> {
           place: r.placeCode,
           date: r.raceDate,
           track: r.situationCode,
-          counted: counted({ ...r, order }),
+          counted: !r.materializedName && counted({ ...r, order }),
           order: finished(order),
           times: { 試走タイム: Number(r.trialTime), 競走タイム: Number(r.raceTime), ST: Number(r.stTime) },
         });
       }
     }
   }
-  for (const [resource, { raceResult, grandNoteList }] of readAll(demo.db, "result/%")) {
+  for (const [resource, { raceResult, grandNoteList, refundInfo }] of readAll(demo.db, "result/%")) {
     const row = raceResult.find((r: any) => r.playerCode === code);
     if (!row) continue;
     const race = resource.slice("result/".length);
@@ -77,7 +77,7 @@ function runsOf(code: string): Map<string, Run> {
       place: Number(race.split("/")[0]),
       date: race.split("/")[1]!,
       track: readRaw(demo.db, `info/${race}`).raceSituationCode,
-      counted: counted(row),
+      counted: refundInfo.tns.typeName !== "不成立" && counted(row),
       order: finished(row.order),
       handicap: entry.handicap,
       ranks,
@@ -466,6 +466,29 @@ test("事故と欠車が分かる", async () => {
   assert.equal(await app.count("table.entries tr.absent"), 1);
 });
 
+test("不成立のレースは、着順も払戻も出さず、成績にも数えない", async () => {
+  const before = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+  const { raceResult } = readRaw(demo.db, `result/3/${before}/6`);
+  const hurt = raceResult.find((r: any) => r.accidentName === "他落");
+  await openDay(app, before, "2日目");
+  // 1日のまとめ
+  const line = (await app.cells("table.lines")).find((r) => r[0] === "6R")!;
+  assert.deepEqual(line.slice(3), ["不成立"]);
+  await app.click(".chips button", "6R");
+  await app.until("[role=status]", "このレースは不成立です。");
+  assert.match(await app.text("p.weather"), /^場の天候: /, "後の日に取った値に、取った時刻を付けない");
+  const notes = (await app.cells("table.results")).map((r) => [r[0], r[8]]);
+  assert.deepEqual(notes, raceResult.map((r: any) => ["-", r.accidentName ?? ""]));
+  assert.equal(await app.count("table.payouts"), 0);
+  assert.equal(await app.count("figcaption", "周回ごとの順位"), 0);
+  assert.equal(await app.count("table.entries tr.absent"), 0, "全員に付いた印は、欠車とみなさない");
+  await app.until("p", "不成立になったレースのオッズは、公式サイトからも消えています。");
+  // 選手の戦績
+  await app.click("table.results button", name(hurt.playerName));
+  await app.until("table.history", "他落(不成立)");
+  await app.click("button.tab", "レース");
+});
+
 test("先頭でゴールしても着のない車は、そのわけが周回の図の下に出る", async () => {
   await openRace(6);
   await app.until("table.results", "内突");
@@ -564,7 +587,7 @@ test("オッズの欠けた日とまだ集めていない日を、古い順の�
 test("途中の結果のままの日を、一覧の先で見つけられる", async () => {
   // 着があるのにタイムのない結果
   const partial = readAll(demo.db, "result/%")
-    .filter(([, { raceResult }]) => raceResult.some((r: any) => r.order <= 8 && !r.raceTime))
+    .filter(([, { raceResult }]) => raceResult.some((r: any) => r.order >= 1 && r.order <= 8 && !r.raceTime))
     .map(([resource]) => resource.split("/").slice(1));
   assert.equal(partial.length, 1);
   const [place, date, no] = partial[0] as [string, string, string];
@@ -682,7 +705,7 @@ test("選手の成績は、絞っても戦績の行と合い、レース運び�
     for (let i = 0; i < 100 && (await stats()) !== want; i++) await app.js("new Promise((done) => setTimeout(done, 50))");
     assert.equal(await stats(), want, `${label} の出走`);
     const rows = await app.cells("table.history");
-    assert.equal(rows.filter((r) => r[3] !== "着なし" && !r[3]!.startsWith("欠")).length, want, `${label} の戦績`);
+    assert.equal(rows.filter((r) => !r[3]!.includes("不成立") && !r[3]!.startsWith("欠")).length, want, `${label} の戦績`);
     return want;
   };
   const all = await check("条件なし", () => true);

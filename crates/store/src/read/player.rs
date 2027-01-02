@@ -5,8 +5,9 @@ use rusqlite::{OptionalExtension, Row, named_params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// 集計に数える走。走っていない欠車(「欠責」など)と、不成立のレース(着順も事故もない)は除く
-const COUNTED: &str = "(finish_order IS NOT NULL OR accident_name NOT LIKE '欠%')";
+/// 集計に数える走。走っていない欠車(「欠責」など)と、不成立のレースは除く。
+/// 公式の近10走の着順の数も、不成立のレースの走は、事故が付いていても数えていない
+const COUNTED: &str = "(NOT voided AND (finish_order IS NOT NULL OR accident_name NOT LIKE '欠%'))";
 
 /// 1人の走に、走路状態とハンデを付けて、条件で絞ったもの。
 ///
@@ -156,6 +157,8 @@ pub struct HistoryRow {
     pub race_no: i64,
     pub finish_order: Option<i64>,
     pub accident_name: Option<String>,
+    /// レースが不成立か。中止を含む
+    pub voided: bool,
     pub car_no: Option<i64>,
     pub race_ms: Option<i64>,
     pub trial_ms: Option<i64>,
@@ -413,7 +416,7 @@ impl Store {
         let limit = limit.map_or(-1, |n| i64::try_from(n).unwrap_or(-1));
         let select = format!(
             "SELECT race_id, finish_order, accident_name, car_no, race_ms, trial_ms, st_ms, source = 'result',
-                    track, handicap, {COUNTED}, COUNT(*) OVER ()
+                    track, handicap, {COUNTED}, COUNT(*) OVER (), voided
                FROM runs ORDER BY race_id DESC LIMIT {limit}"
         );
         let rows = self.runs(code, filter, &select, |r| {
@@ -426,6 +429,7 @@ impl Store {
                     race_no: 0,
                     finish_order: r.get(1)?,
                     accident_name: r.get(2)?,
+                    voided: r.get(12)?,
                     car_no: r.get(3)?,
                     race_ms: r.get(4)?,
                     trial_ms: r.get(5)?,

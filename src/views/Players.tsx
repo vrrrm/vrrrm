@@ -369,7 +369,7 @@ function HistoryTable({ rows }: { rows: HistoryRow[] }) {
             </td>
             <td>{placeName(r.place)}</td>
             <td>{r.raceNo}R</td>
-            <td>{finishLabel(r.finishOrder, r.accidentName)}</td>
+            <td>{finishLabel(r)}</td>
             <td>{r.carNo !== null && <Car no={r.carNo} />}</td>
             <td className="num">{r.handicapM !== null && `${r.handicapM}m`}</td>
             <td>{trackLabel(r.situation)}</td>

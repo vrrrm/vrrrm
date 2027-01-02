@@ -97,6 +97,8 @@ pub struct SearchRow {
     pub race_name: Option<String>,
     pub finish_order: Option<i64>,
     pub accident_name: Option<String>,
+    /// レースが不成立か。中止を含む
+    pub voided: bool,
     pub car_no: i64,
     pub player_code: String,
     pub player_name: String,
@@ -149,7 +151,7 @@ impl Store {
         let columns = format!(
             "r.place_code, r.race_date, r.race_no, COALESCE(m.title, m.grade_name), x.finish_order,
                     x.accident_name, x.car_no, x.player_code, p.name, x.race_ms, x.st_ms, r.race_name,
-                    x.foul_code, x.warned, {RETRIAL}"
+                    x.foul_code, x.warned, {RETRIAL}, r.voided"
         );
         let order = "ORDER BY r.race_date DESC, r.place_code, r.race_no,
                        x.finish_order IS NULL, x.finish_order, x.car_no";
@@ -170,6 +172,7 @@ impl Store {
                 foul_code: r.get(12)?,
                 warned: r.get(13)?,
                 retrial: r.get(14)?,
+                voided: r.get(15)?,
             })
         })?;
         Ok(SearchPage { rows, has_more })

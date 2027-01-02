@@ -31,6 +31,8 @@ pub struct PastRun {
     pub race_ms: Option<i64>,
     pub trial_ms: Option<i64>,
     pub st_ms: Option<i64>,
+    /// レースが不成立か。中止を含む
+    pub voided: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -88,6 +90,7 @@ fn past_run(player_code: &str, v: &Value) -> Result<PastRun, ParseError> {
         race_ms: lap_millis(v, "raceTime"),
         trial_ms: lap_millis(v, "trialTime"),
         st_ms: millis(v, "stTime"),
+        voided: matches!(text(v, "materializedName").as_deref(), Some("不成立" | "中止")),
     })
 }
 
@@ -116,6 +119,21 @@ mod tests {
         assert_eq!(p.past_runs.len(), 16);
         let accident = p.past_runs.iter().find(|r| r.accident_name.is_some()).unwrap();
         assert_eq!((accident.finish_order, accident.race_ms, accident.st_ms), (None, None, Some(250)));
+    }
+
+    #[test]
+    fn past_runs_in_a_race_that_did_not_stand_are_marked() {
+        let mut body = fixtures::program(&fixtures::key(1));
+        body["latest5WetTrackList"] = json!({});
+        let voided = |body: &Value| -> Vec<bool> {
+            let p = parse(body).unwrap();
+            p.past_runs.iter().filter(|r| r.player_code == "0001").map(|r| r.voided).collect()
+        };
+        assert_eq!(voided(&body), [false, false]);
+        // 事故の付いた走でも、レースが不成立なら印が付く
+        body["latest3List"]["0001"][0]["materializedName"] = json!("中止");
+        body["latest3List"]["0001"][1]["materializedName"] = json!("不成立");
+        assert_eq!(voided(&body), [true, true]);
     }
 
     #[test]

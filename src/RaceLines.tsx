@@ -67,6 +67,13 @@ export default function RaceLines({ rows, onOpen, mixed = false }: Props) {
 }
 
 function Outcome({ race: r, mixed }: { race: RaceLine; mixed: boolean }) {
+  if (r.voided) {
+    return (
+      <td colSpan={5} className="muted">
+        不成立
+      </td>
+    );
+  }
   const winners = r.top.filter((t) => t.finishOrder === 1);
   return (
     <>

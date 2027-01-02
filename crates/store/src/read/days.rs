@@ -1,4 +1,5 @@
 use super::line::RaceLine;
+use super::race::ABSENT;
 use super::times::{NextRace, moment, next_race};
 use crate::policy::{self, DEFAULT_WATCH, PARTIAL_RESULT, WATCH_CHOICES};
 use crate::{Store, StoreError};
@@ -120,6 +121,8 @@ pub struct FavoriteRun {
     pub has_result: bool,
     pub finish_order: Option<i64>,
     pub accident_name: Option<String>,
+    /// レースが不成立か。中止を含む
+    pub voided: bool,
 }
 
 /// これからの開催
@@ -499,16 +502,16 @@ impl Store {
         if self.favorites()?.is_empty() {
             return Ok(None);
         }
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT r.place_code, r.race_date, r.race_no, r.race_name, r.start_time, e.car_no, e.player_code,
-                    COALESCE(p.name, e.player_code), e.handicap_m, e.absent, x.race_id IS NOT NULL,
-                    x.finish_order, x.accident_name
+                    COALESCE(p.name, e.player_code), e.handicap_m, {ABSENT}, x.race_id IS NOT NULL,
+                    x.finish_order, x.accident_name, r.voided
                FROM races r JOIN entries e USING (race_id)
                LEFT JOIN players p USING (player_code)
                LEFT JOIN results x ON x.race_id = r.race_id AND x.car_no = e.car_no
               WHERE r.race_date IN (?1, ?2) AND e.player_code IN (SELECT player_code FROM user_favorites)
-              ORDER BY r.race_date, r.start_time IS NULL, r.start_time, r.race_id, e.car_no",
-        )?;
+              ORDER BY r.race_date, r.start_time IS NULL, r.start_time, r.race_id, e.car_no"
+        ))?;
         let rows = stmt.query_map((today.to_string(), today.saturating_add(1.day()).to_string()), |r| {
             Ok(FavoriteRun {
                 place: r.get(0)?,
@@ -524,6 +527,7 @@ impl Store {
                 has_result: r.get(10)?,
                 finish_order: r.get(11)?,
                 accident_name: r.get(12)?,
+                voided: r.get(13)?,
             })
         })?;
         Ok(Some(rows.collect::<Result<_, _>>()?))

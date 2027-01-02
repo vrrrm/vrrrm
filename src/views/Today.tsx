@@ -139,7 +139,7 @@ function Favorites({ runs, today }: { runs: FavoriteRun[]; today: string }) {
                   <PlayerLink code={r.playerCode} name={r.playerName} />
                 </td>
                 <td className="num">{r.handicapM !== null && `${r.handicapM}m`}</td>
-                <td>{r.hasResult ? finishLabel(r.finishOrder, r.accidentName) : r.absent && "欠車"}</td>
+                <td>{r.hasResult ? finishLabel(r) : r.absent && "欠車"}</td>
               </tr>
             ))}
           </tbody>

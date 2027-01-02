@@ -163,7 +163,7 @@ export default function RunChart({ rows, value, onValue, track }: Props) {
 
 /** 指している走の中身。グラフに置けない走でも、値があれば出す */
 function Reading({ run: r, time }: { run: HistoryRow; time: Time | null }) {
-  const order = r.finishOrder !== null ? `${r.finishOrder}着` : finishLabel(null, r.accidentName);
+  const order = r.finishOrder !== null ? `${r.finishOrder}着` : finishLabel(r);
   return (
     <>
       <strong>{time ? seconds(time.read(r), time.digits) || "記録なし" : order}</strong>

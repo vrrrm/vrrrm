@@ -149,6 +149,41 @@ pub fn add_warning(result: &mut Value, car: usize) {
     result["warningPlayerList"] = json!([{"carNo": car, "playerName": NAMES[car - 1]}]);
 }
 
+/// 1周だけ走って、不成立になったことにする。2026-12-25 の実際の応答で見た形。
+/// 中止のレースも同じ形で、走っていないので、周回の順位もない
+pub fn make_void(result: &mut Value) {
+    for row in result["raceResult"].as_array_mut().expect("結果の一覧") {
+        // 事故の付いた車は 9 のまま
+        if row["accidentName"].is_null() {
+            row["order"] = json!(0);
+        }
+        row["raceTime"] = Value::Null;
+    }
+    for lap in result["grandNoteList"].as_array_mut().expect("周回の一覧") {
+        if lap["lapNo"] != 1 {
+            lap["rankList"] = json!([{"carNo": "", "rank": 1}]);
+        }
+    }
+    let refund = result["refundInfo"].as_object_mut().expect("払戻");
+    for (bet, group) in refund.iter_mut().filter(|(bet, _)| *bet != "absent") {
+        let mut row = json!({"pop": 0, "refund": null, "refundVotes": "0"});
+        match bet.as_str() {
+            "tns" | "fns" => row["carNo"] = Value::Null,
+            "rt3" | "rf3" => row = extend(row, json!({"1thCarNo": 0, "2thCarNo": 0, "3thCarNo": 0})),
+            _ => row = extend(row, json!({"1thCarNo": 0, "2thCarNo": 0})),
+        }
+        *group = json!({"typeCode": 3, "typeName": "不成立", "list": [row]});
+    }
+    refund["absent"] = json!([1, 2, 3, 4, 5, 6, 7, 8]);
+}
+
+/// 不成立のレースでは、走った選手も含めて、全員に欠車と同じ印が付く
+pub fn mark_all_absent(program: &mut Value) {
+    for player in program["playerList"].as_array_mut().expect("選手の一覧") {
+        player["absent"] = json!("K");
+    }
+}
+
 /// 上位3台だけの、タイムのない途中の結果にする。2026-12-31 の実際の応答で見た形
 pub fn make_partial(result: &mut Value) {
     let rows = result["raceResult"].as_array_mut().expect("結果の一覧");

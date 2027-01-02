@@ -263,7 +263,7 @@ function Runs({ rows }: { rows: SearchRow[] }) {
               {r.title && meetingName(r.title)}
             </td>
             <td className="muted">{r.raceName}</td>
-            <td>{finishLabel(r.finishOrder, r.accidentName)}</td>
+            <td>{finishLabel(r)}</td>
             <td>
               <Car no={r.carNo} />
             </td>

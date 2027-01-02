@@ -204,8 +204,8 @@ fn program(conn: &Connection, key: &RaceKey, p: &Program) -> Result<()> {
     for r in &p.past_runs {
         conn.prepare_cached(
             "INSERT OR REPLACE INTO past_runs (player_code, race_id, finish_order, accident_name, class_code,
-                situation, race_ms, trial_ms, st_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                situation, race_ms, trial_ms, st_ms, voided)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )?
         .execute(params![
             r.player_code,
@@ -216,7 +216,8 @@ fn program(conn: &Connection, key: &RaceKey, p: &Program) -> Result<()> {
             r.situation,
             r.race_ms,
             r.trial_ms,
-            r.st_ms
+            r.st_ms,
+            r.voided
         ])?;
     }
     Ok(())
@@ -227,6 +228,7 @@ fn race_result(conn: &Connection, key: &RaceKey, result: &RaceResult) -> Result<
     for table in ["results", "lap_positions", "payouts"] {
         conn.prepare_cached(&format!("DELETE FROM {table} WHERE race_id = ?1"))?.execute([id])?;
     }
+    conn.prepare_cached("UPDATE races SET voided = ?2 WHERE race_id = ?1")?.execute((id, result.voided()))?;
     for r in &result.rows {
         player(conn, &r.player)?;
         conn.prepare_cached(
