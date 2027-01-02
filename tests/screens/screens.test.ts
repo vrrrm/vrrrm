@@ -453,6 +453,18 @@ test("レースを前後に移っても、選んだ賭式と見ている部分�
     assert.equal(await app.count(".chips button[aria-current]", "3連単"), 1, `${race}で、賭式が変わる`);
   }
 
+  // 推移のグラフは 12R にだけある。窓の幅が変わっても、グラフの高さの分でずれない
+  await app.resize(700, SIZE.height);
+  await app.click(".titles button", "出走表");
+  const narrow = await top();
+  for (const [key, race] of [["ArrowLeft", "11R "], ["ArrowRight", "12R "]] as const) {
+    await app.press(key);
+    await app.until("h3", race);
+    await sleep(200);
+    assert.ok(Math.abs((await top()) - narrow) <= 1, `幅を変えた後の${race}で、見ている部分がずれる: ${(await top()) - narrow}`);
+  }
+  await app.resize(SIZE.width, SIZE.height);
+
   // 端では動かない。文字を打つときとグラフを動かすときは、そちらに使う
   await app.press("ArrowRight");
   await app.until("h3", "12R ");
@@ -498,6 +510,8 @@ test("レースの中の見出しへ、どれでもすぐに移れる", async ()
     const [above, below, end] = await place(title);
     assert.ok(above >= 0 && below >= 0, `${title} が見えない: ${above}, ${below}`);
     assert.ok(Math.abs(above - 8) <= 1 || end <= 1, `${title} が、並びのすぐ下にない: ${above}`);
+    // 続けて Tab キーを押すと、移った先の中へ進む
+    assert.equal(await app.js("document.activeElement.textContent"), title);
   };
   for (const title of titles.toReversed()) await check(title);
   // 並びを固定できない小さな窓でも、同じように移れる

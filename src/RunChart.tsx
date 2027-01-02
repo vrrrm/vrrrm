@@ -91,6 +91,7 @@ export default function RunChart({ rows, value, onValue, track }: Props) {
       <div className="plot" ref={plot}>
         <svg
           viewBox={`0 0 ${W} ${height}`}
+          height={height}
           role="img"
           aria-label={`直近 ${runs.length} 走の${title}。左右の矢印キーで1走ずつ読めます`}
           tabIndex={0}

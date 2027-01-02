@@ -1,6 +1,9 @@
 import { useCallback, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-/** 要素の今の幅。グラフを縮小せずに幅だけ合わせ、狭い窓でも文字の大きさを保つ */
+/**
+ * 要素の今の幅。グラフを縮小せずに幅だけ合わせ、狭い窓でも文字の大きさを保つ。
+ * 測るのは1度描いた後なので、`svg` の高さは別に決めておく。幅から決めさせると、グラフより下が後からずれる
+ */
 export function useWidth() {
   const [width, setWidth] = useState(720);
   const ref = useCallback((element: HTMLDivElement) => {

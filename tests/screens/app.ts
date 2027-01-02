@@ -178,6 +178,8 @@ export async function openApp({ dir, db }: { dir: string; db: string }, { now, p
     });
   await send("Runtime.enable");
   await send("Page.enable");
+  // ほかの窓が前に出ると、グラフは読んでいた値を消す。テストの途中で PC を使っても、結果が変わらないようにする
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await send("Emulation.setDeviceMetricsOverride", { ...SIZE, deviceScaleFactor: 1.5, mobile: false });
   // PC の設定に左右されないように、明るい配色で開く
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });

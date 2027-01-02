@@ -59,6 +59,7 @@ export default function LapChart({ laps, results }: Props) {
       <div className="plot" ref={plot}>
         <svg
           viewBox={`0 0 ${W} ${height}`}
+          height={height}
           role="img"
           aria-label="周回ごとの順位。左右の矢印キーで周回、上下で順位を移れます"
           tabIndex={0}

@@ -126,6 +126,7 @@ export default function OddsChart({ bet, history: { points, lines: all }, shown,
       <div className="plot" ref={plot}>
         <svg
           viewBox={`0 0 ${W} ${H}`}
+          height={H}
           role="img"
           aria-label={`${title}。左右の矢印キーで時刻、上下で${single ? "車" : "買い目"}を移れます`}
           tabIndex={0}
