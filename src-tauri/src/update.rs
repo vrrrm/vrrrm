@@ -42,7 +42,7 @@ pub async fn update_check(app: AppHandle) -> Answer<Option<String>> {
 /// 新しい版を入れて、開き直す。`progress` にはダウンロードの割合(%)を送る
 #[tauri::command]
 pub async fn update_install(app: AppHandle, state: State<'_, AppState>, progress: Channel<u8>) -> Answer<()> {
-    state.refuse_while_collecting()?;
+    state.refuse_while_collecting("更新して")?;
     let update = find(&app).await?.ok_or("新しい版はありません")?;
     let (mut got, mut shown) = (0, 0);
     let on_chunk = |chunk: usize, total: Option<u64>| {

@@ -44,6 +44,8 @@ export type Overview = { schemaVersion: number, rawResponses: number, races: num
 
 export type PanelState = "idle" | "running" | "paused" | "halted" | "unavailable";
 
+export type SavedData = { path: string, races: number, memos: number, favorites: number, bytes: number, };
+
 export type SavedFile = { path: string, memos: number, favorites: number, };
 
 export type Settings = { 

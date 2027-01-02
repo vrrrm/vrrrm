@@ -7,6 +7,7 @@ import { ErrorText } from "./components";
 import { LinksContext, type PlayerRef, SharedProvider, useShared } from "./hooks";
 import { AppVersion, UpdateBanner, useUpdates } from "./update";
 import Collect, { STATES } from "./views/Collect";
+import { Restored } from "./views/DataBackup";
 import Players from "./views/Players";
 import Races from "./views/Races";
 import Search from "./views/Search";
@@ -79,6 +80,7 @@ export default function App() {
             </div>
           </header>
           <Startup />
+          <Restored />
           <UpdateBanner {...updates} />
           {/* 隠すだけにして、選んだレースや検索の条件を残す */}
           {TABS.map(([key]) => (

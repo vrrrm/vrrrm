@@ -89,7 +89,7 @@ before(async () => {
   const [today] = readRaw(demo.db, "hold/today").today;
   day = yesterday(demo.db);
   // 今日の 1R の締切(10:27)の、5分と少し前から始める
-  app = await openApp(demo, `${today.periodStartDate}T10:21:57`);
+  app = await openApp(demo, { now: `${today.periodStartDate}T10:21:57` });
 });
 
 after(async () => {

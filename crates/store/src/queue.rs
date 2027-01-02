@@ -6,8 +6,8 @@ use parse::{ParseError, Resource};
 use rusqlite::{Connection, OptionalExtension};
 use std::{fmt, str::FromStr};
 
-const HALT_REASON: &str = "collector_halt";
-const HOLD_UNTIL: &str = "collector_hold_until";
+pub(crate) const HALT_REASON: &str = "collector_halt";
+pub(crate) const HOLD_UNTIL: &str = "collector_hold_until";
 
 /// 依頼の1件。文字列の形は DB に残るので変えない
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

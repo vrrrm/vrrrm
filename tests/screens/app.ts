@@ -109,8 +109,8 @@ async function freePort(): Promise<number> {
 
 export type App = Awaited<ReturnType<typeof openApp>>;
 
-/** `now` は、アプリに今だと思わせる日本時間(例 `2026-12-31T16:30:00`) */
-export async function openApp({ dir, db }: { dir: string; db: string }, now?: string) {
+/** `now` は、アプリに今だと思わせる日本時間(例 `2026-12-31T16:30:00`)。`pick` は、ファイルを選ぶ画面の代わりに渡す場所 */
+export async function openApp({ dir, db }: { dir: string; db: string }, { now, pick }: { now?: string; pick?: string } = {}) {
   assert.ok(fs.existsSync(EXE), "先に npm run tauri build -- --debug --no-bundle でアプリを作ってください");
   const [port, closed] = [await freePort(), await freePort()];
   const child = spawn(EXE, [], {
@@ -122,6 +122,7 @@ export async function openApp({ dir, db }: { dir: string; db: string }, now?: st
       WEBVIEW2_USER_DATA_FOLDER: path.join(dir, "webview"),
       AUTORACE_DEBUG_PORT: String(port),
       ...(now && { AUTORACE_NOW: now }),
+      ...(pick && { AUTORACE_PICK: pick }),
     },
   });
 

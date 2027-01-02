@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { AppInfo, CollectorStatus, Licenses, Overview, SavedFile, Settings } from "./generated/app";
+import type { AppInfo, CollectorStatus, Licenses, Overview, SavedData, SavedFile, Settings } from "./generated/app";
 import type {
   AlertView,
   Comparison,
@@ -14,6 +14,7 @@ import type {
   PlayerPage,
   RaceDetail,
   RacePage,
+  RestorePlan,
   RunFilter,
   SearchChoices,
   SearchPage,
@@ -77,6 +78,13 @@ export const api = {
   // メモとお気に入りの控え。場所を選ばずに閉じたら null
   exportUserData: () => invoke<SavedFile | null>("export_user_data"),
   importUserData: () => invoke<Imported | null>("import_user_data"),
+
+  // 集めたデータも入った、まるごとの控え。場所を選ばずに閉じたら null
+  saveData: () => invoke<SavedData | null>("save_data"),
+  planRestore: () => invoke<RestorePlan | null>("plan_restore"),
+  /** `planRestore` で確かめた控えに入れ替える。返すのは、それまでのデータを残した場所 */
+  restore: () => invoke<string>("restore"),
+  cancelRestore: () => invoke<void>("cancel_restore"),
 
   // 収集
   collectorStatus: () => invoke<CollectorStatus>("collector_status"),

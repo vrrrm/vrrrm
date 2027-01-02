@@ -62,6 +62,23 @@ ahead: [number, number], tied: number,
  */
 handicaps: Array<number>, };
 
+/**
+ * 控えに入っているものの見当。戻す前に、いまのデータと比べるために出す
+ */
+export type DataSummary = { races: number, 
+/**
+ * 集めた中で最も新しい開催日
+ */
+lastDate: string | null, 
+/**
+ * レースと選手の合計
+ */
+memos: number, favorites: number, 
+/**
+ * 公式サイトから最後に取った時刻
+ */
+fetchedAt: string | null, };
+
 export type DayDetail = { day: DayRow, 
 /**
  * 番号の順。払戻は3連単だけ
@@ -409,6 +426,8 @@ collected: boolean, };
  * 条件に合う走のあるレース
  */
 export type RacePage = { rows: Array<RaceLine>, hasMore: boolean, };
+
+export type RestorePlan = { backup: DataSummary, mine: DataSummary, };
 
 export type ResultView = { 
 /**

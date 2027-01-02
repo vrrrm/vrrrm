@@ -4,6 +4,7 @@ import { api } from "../api";
 import { ErrorText } from "../components";
 import { importLabel } from "../format";
 import { useQuery, useShared } from "../hooks";
+import DataBackup from "./DataBackup";
 
 export default function Settings({ version }: { version: ReactNode }) {
   const { touch } = useShared();
@@ -47,6 +48,7 @@ export default function Settings({ version }: { version: ReactNode }) {
       {version}
 
       <Backup />
+      <DataBackup />
     </section>
   );
 }
@@ -128,8 +130,7 @@ function Backup() {
     <>
       <h3>メモとお気に入り</h3>
       <p className="muted">
-        公式サイトから集め直せないので、ときどき書き出しておくと安心です。書き出したファイルは、別の PC の vrrrm
-        にも取り込めます。同じレースや選手のメモが両方にあれば、新しいほうを残します。
+        メモとお気に入りだけを書き出します。取り込んでも、手元のデータは消えないので、別の PC の vrrrm に写すときにも使えます。同じレースや選手のメモが両方にあれば、新しいほうを残します。
       </p>
       <div className="row">
         <button type="button" disabled={busy} onClick={act(write)}>

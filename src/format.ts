@@ -97,6 +97,10 @@ export function timeLabel(stamp: string): string {
   return `${m}/${d} ${time.slice(0, 5)}`;
 }
 
+/** ファイルの大きさ。1 MB に満たなければ KB で */
+export const sizeLabel = (bytes: number) =>
+  bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+
 /** 残りの時間。1時間からは分まで、10分を切ったら秒まで。どちらも "2026-12-31T16:30:05" の形 */
 export function remaining(now: string, until: string): string {
   const seconds = Math.max(0, (Date.parse(`${until}Z`) - Date.parse(`${now}Z`)) / 1000);

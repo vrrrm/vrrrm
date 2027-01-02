@@ -24,6 +24,7 @@ import {
   seconds,
   sendingTime,
   signed,
+  sizeLabel,
   tightName,
   timeLabel,
   trackLabel,
@@ -43,6 +44,12 @@ test("日付に曜日を付ける", () => {
   assert.equal(dayLabel("2026-03-01", true), "2026/3/1(日)");
   assert.equal(monthLabel("2026-03"), "2026年3月");
   assert.equal(timeLabel("2026-12-30T01:31:51"), "12/30 01:31");
+});
+
+test("ファイルの大きさは、1 MB から MB で書く", () => {
+  assert.equal(sizeLabel(4096), "5 KB");
+  assert.equal(sizeLabel(999_999), "1000 KB");
+  assert.equal(sizeLabel(7_516_192), "7.5 MB");
 });
 
 test("残りの時間は、近づくほど細かく出す", () => {

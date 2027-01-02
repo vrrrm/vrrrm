@@ -14,4 +14,6 @@ pub enum StoreError {
     BadBackup(String),
     #[error("このファイルは、新しい版のアプリで書き出されています。アプリを更新してから取り込んでください")]
     NewBackup,
+    #[error("ほかの処理がデータを使っています。少し待ってから、もう一度押してください")]
+    Busy,
 }

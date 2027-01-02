@@ -10,6 +10,7 @@ mod policy;
 mod queue;
 mod raw;
 mod read;
+mod snapshot;
 mod user;
 
 pub use alert::{AlertRow, AlertView};
@@ -19,6 +20,7 @@ pub use error::StoreError;
 pub use parse::{BetType, RaceKey, Resource};
 pub use queue::{Job, Priority, QueueCounts, Task};
 pub use read::*;
+pub use snapshot::{DataSummary, RestorePlan, discard};
 
 use jiff::civil::DateTime;
 use parse::PARSER_VERSION;
