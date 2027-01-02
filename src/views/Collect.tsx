@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type PanelState } from "../api";
-import { ErrorText, FetchButton } from "../components";
+import { CollectButton, ErrorText, FetchButton } from "../components";
 import { jobLabel, PLACES, sendingTime } from "../format";
 import { useQuery, useShared } from "../hooks";
 
@@ -16,7 +16,8 @@ export default function Collect() {
   const { status, refresh, revision } = useShared();
   const { data: overview } = useQuery("overview", api.overview, { revision });
   const [error, setError] = useState<string | null>(null);
-  const [place, setPlace] = useState(3);
+  /** `null` なら全場 */
+  const [place, setPlace] = useState<number | null>(3);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
@@ -86,16 +87,14 @@ export default function Collect() {
             選手の一覧
           </FetchButton>
         </div>
-        <form
-          className="row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            act(() => api.collectRange(place, from, to || from))();
-          }}
-        >
+        <div className="row range">
           <label>
             場{" "}
-            <select value={place} onChange={(e) => setPlace(Number(e.target.value))}>
+            <select
+              value={place ?? ""}
+              onChange={(e) => setPlace(e.target.value === "" ? null : Number(e.target.value))}
+            >
+              <option value="">全場</option>
               {PLACES.map(([code, name]) => (
                 <option key={code} value={code}>
                   {name}
@@ -103,18 +102,19 @@ export default function Collect() {
               ))}
             </select>
           </label>
-          <button type="button" onClick={act(() => api.collectRecent(place))}>
-            この場の最近の開催
-          </button>
+          {place !== null && (
+            <button type="button" onClick={act(() => api.collectRecent(place))}>
+              この場の最近の開催
+            </button>
+          )}
           <label>
-            開始日 <input type="date" required value={from} onChange={(e) => setFrom(e.target.value)} />
+            開始日 <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           </label>
           <label>
             終了日 <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
           </label>
-          <button type="submit">この期間</button>
-          <span className="muted">終了日が空なら、開始日だけを集めます。</span>
-        </form>
+        </div>
+        <CollectRange place={place} from={from} to={to || from} />
       </fieldset>
       <ErrorText>{error}</ErrorText>
 
@@ -154,5 +154,46 @@ export default function Collect() {
         </>
       )}
     </section>
+  );
+}
+
+/** 開催のあった1日を集めるのに送る、おおよその件数 */
+const PER_DAY = 50;
+
+/** 選んだ期間を集めるボタン。何件送るかを、押す前に数える */
+function CollectRange({ place, from, to }: { place: number | null; from: string; to: string }) {
+  const { revision } = useShared();
+  const key = from ? `range/${place}/${from}/${to}` : null;
+  const { data, error } = useQuery(key, () => api.planRange(place, from, to), { revision });
+  if (!data || data.requests + data.unknown === 0) {
+    return (
+      <>
+        <button type="button" disabled>
+          この期間
+        </button>
+        {data && <p className="muted">今は、この期間に送るものはありません。保存済みか、開催がなかった日です。</p>}
+        {!from && <p className="muted">開始日を入れると、送る件数が出ます。終了日が空なら、開始日だけを集めます。</p>}
+        <ErrorText>{error}</ErrorText>
+      </>
+    );
+  }
+  const { days, requests, unknown } = data;
+  return (
+    <CollectButton
+      count={requests + unknown}
+      mayGrow={unknown > 0}
+      canAdd
+      onCollect={() => api.collectRange(place, from, to)}
+      note={
+        <>
+          {days > 0 && `開催があったと分かっているのは、${days.toLocaleString()} 日分です。`}
+          {unknown > 0 &&
+            `${days > 0 ? "ほかの" : "開催があったか分からない"} ${unknown.toLocaleString()} 日分は、1件ずつ送って確かめます。開催があれば、1日につき約 ${PER_DAY} 件増えます。`}
+          {place === null && "同じ日でも、場ごとに1日と数えています。"}
+        </>
+      }
+    >
+      この期間
+    </CollectButton>
   );
 }

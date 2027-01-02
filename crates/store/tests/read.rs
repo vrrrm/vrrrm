@@ -1063,7 +1063,7 @@ fn search_narrows_by_what_the_race_and_the_notes_say() {
 
 /// オッズの数と、欠けている日の一覧
 fn odds_of(s: &Store, now: DateTime) -> (i64, Vec<(i64, String)>) {
-    let gaps = s.odds_gaps(None, now).unwrap();
+    let gaps = s.odds_gaps(None, now).unwrap().days;
     (
         s.day(3, day(26)).unwrap().unwrap().day.odds,
         gaps.into_iter().map(|d| (d.place, d.date[5..].to_owned())).collect(),
@@ -1128,7 +1128,7 @@ fn days_with_missing_odds_are_listed_from_the_oldest() {
     let k = key(3, 25, 1);
     s.ingest(&Resource::Result(k), &fixtures::result(&k), later()).unwrap();
     let list = |place, now| -> Vec<(i64, String)> {
-        let days = s.odds_gaps(place, now).unwrap();
+        let days = s.odds_gaps(place, now).unwrap().days;
         days.into_iter().map(|d| (d.place, d.date[8..].to_owned())).collect()
     };
     let all = [(3, "24"), (2, "25"), (3, "25"), (3, "26")].map(|(p, d)| (p, d.to_owned()));
@@ -1144,6 +1144,73 @@ fn days_with_missing_odds_are_listed_from_the_oldest() {
 }
 
 #[test]
+fn a_day_is_counted_by_what_is_known_about_it() {
+    let mut s = store();
+    let plan = |s: &Store, days: &[(u8, Date)]| {
+        let p = s.collect_plan(days, later()).unwrap();
+        (p.days, p.requests, p.unknown)
+    };
+    // 過去成績だけから見つけた日は、最終レースが分からないので、12 レースとみなす
+    assert_eq!(plan(&s, &[(3, date(2026, 10, 1))]), (1, 48, 0));
+    assert_eq!(plan(&s, &[(3, date(2026, 10, 2))]), (0, 0, 1));
+    // 一覧にあった日でも、1R がないと答えられたら、もう送らない
+    assert_eq!(plan(&s, &[(2, day(25))]), (1, 48, 0));
+    s.mark_empty(&Resource::Info(key(2, 25, 1)), later()).unwrap();
+    assert_eq!(plan(&s, &[(2, day(25))]), (0, 0, 0));
+    assert_eq!(plan(&s, &[]), (0, 0, 0));
+}
+
+#[test]
+fn older_days_are_listed_only_when_asked_for() {
+    let mut s = store();
+    let run =
+        |day: &str| json!({"raceDate": day, "placeCode": 5, "raceNo": 12, "order": "3", "raceTime": "3.500"});
+    let mut body = fixtures::program(&key(3, 26, 3));
+    body["latest3List"] = json!({"0001": [run("2026-11-28"), run("2026-11-27"), run("2026-10-30"), run("2026-10-29"), run("2025-12-26")]});
+    s.ingest(&Resource::Program(key(3, 26, 3)), &body, later()).unwrap();
+    // 結果だけがあってオッズのない、11/27 の伊勢崎
+    let partial = RaceKey::new(3, date(2026, 11, 27), 1).unwrap();
+    s.ingest(&Resource::Info(partial), &fixtures::info(&partial), later()).unwrap();
+    s.ingest(&Resource::Program(partial), &fixtures::program(&partial), later()).unwrap();
+    let list = |s: &Store, place| {
+        let gaps = s.odds_gaps(place, later()).unwrap();
+        let days = gaps.days.into_iter().map(|d| (d.place, d.date[2..].to_owned())).collect::<Vec<_>>();
+        (gaps.within, days, gaps.older)
+    };
+    let row = |place: i64, day: &str| (place, day.to_owned());
+    let recent = [row(3, "26-12-24"), row(2, "26-12-25"), row(3, "26-12-25"), row(3, "26-12-26")];
+    let all: Vec<_> = [
+        row(5, "25-12-26"),
+        // 伊勢崎の出走表に付いている過去成績
+        row(3, "26-10-01"),
+        row(5, "26-10-29"),
+        row(5, "26-10-30"),
+        row(3, "26-11-27"),
+        row(5, "26-11-27"),
+        row(5, "26-11-28"),
+    ]
+    .into_iter()
+    .chain(recent)
+    .collect();
+    let results = |s: &Store| -> Vec<String> {
+        s.result_gaps(None, later()).unwrap().into_iter().map(|d| d.date[2..].to_owned()).collect()
+    };
+    // 初めは 31 日前の 11/28 まで
+    assert_eq!(list(&s, None), (Some(31), all[6..].to_vec(), 6));
+    assert_eq!(results(&s), ["26-11-27"], "オッズの一覧に出ない日は、結果の一覧に出す");
+    assert!(s.set_gap_days(Some(60)).unwrap());
+    assert_eq!(list(&s, None), (Some(60), all[3..].to_vec(), 3));
+    assert_eq!(list(&s, Some(5)), (Some(60), vec![all[3].clone(), all[5].clone(), all[6].clone()], 2));
+    assert_eq!(list(&s, Some(2)).2, 0);
+    assert_eq!(results(&s), [""; 0], "同じ日を、2つの一覧に並べない");
+    assert!(s.set_gap_days(None).unwrap());
+    assert_eq!(list(&s, None), (None, all.clone(), 0));
+    assert!(!s.set_gap_days(Some(45)).unwrap());
+    assert_eq!(s.gap_days().unwrap(), None, "選べない日数では変えない");
+    assert_eq!(s.odds_gaps(None, later()).unwrap().choices, [31, 60]);
+}
+
+#[test]
 fn days_with_missing_results_are_listed_until_they_are_complete() {
     let mut s = store();
     let list = |s: &Store, place, now| -> Vec<(i64, String, i64, i64)> {
@@ -1154,7 +1221,7 @@ fn days_with_missing_results_are_listed_until_they_are_complete() {
     // 12/26 は 12 レースのうち 1R だけ。オッズも足りない間は、そちらの一覧にある
     let month_later = date(2027, 1, 27).at(9, 0, 0, 0);
     assert_eq!(list(&s, None, later()), []);
-    assert_eq!(s.odds_gaps(None, later()).unwrap().len(), 4);
+    assert_eq!(s.odds_gaps(None, later()).unwrap().days.len(), 4);
     assert_eq!(list(&s, None, month_later), [row("12-26", 1, 0)], "一覧にあるだけの日は入れない");
     for no in 1..=12 {
         s.ingest(&Resource::Odds(key(3, 26, no)), &fixtures::odds(), later()).unwrap();
@@ -1259,7 +1326,7 @@ fn days_never_collected_are_found_in_past_runs() {
     });
     s.ingest(&Resource::Program(key(3, 26, 3)), &body, later()).unwrap();
     let list = |s: &Store, place, now| -> Vec<(i64, String, i64)> {
-        let days = s.odds_gaps(place, now).unwrap();
+        let days = s.odds_gaps(place, now).unwrap().days;
         days.into_iter().map(|d| (d.place, d.date[5..].to_owned(), d.races)).collect()
     };
     let row = |place: i64, day: &str, races: i64| (place, day.to_owned(), races);

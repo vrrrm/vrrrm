@@ -1,7 +1,7 @@
 //! 偽の時計と偽のサイトで、送る順番・間隔・止まり方を確かめる。
 
 use collector::{Clock, Engine, Limits, Request, Response, Session, Step, Transport};
-use jiff::civil::{DateTime, date};
+use jiff::civil::{Date, DateTime, date};
 use parse::{RaceKey, Resource, fixtures};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
@@ -243,6 +243,32 @@ fn a_day_without_races_costs_one_request() {
     assert_eq!(site.run(&mut e), Step::Idle);
     assert_eq!(site.sent(), ["session", "info/2/2026-12-26/1"]);
     assert_eq!(e.store().queue_counts().unwrap().failed, 0);
+}
+
+#[test]
+fn what_a_range_sends_is_known_beforehand() {
+    let site = Site::later("plan");
+    let mut e = site.open();
+    let range: Vec<(u8, Date)> =
+        (24..=26).flat_map(|d| (2..=6).map(move |place| (place, date(2026, 12, d)))).collect();
+    let plan = |e: &mut Engine<Shared, Shared>| {
+        let p = e.store().collect_plan(&range, site.world.now()).unwrap();
+        (p.days, p.requests, p.unknown)
+    };
+    assert_eq!(plan(&mut e), (0, 0, 15), "何も知らなければ、1日1件");
+    let held = list(&["2026-12-26", "2026-12-25", "2026-12-24"]);
+    e.store().ingest(&Resource::HoldRecent(3), &held, site.world.now()).unwrap();
+    assert_eq!(plan(&mut e), (3, 3 * 48, 12));
+    e.store().enqueue(&[day(3, 25)], Priority::Past, false).unwrap();
+    site.run_until(&mut e, 11);
+    assert_eq!(plan(&mut e), (3, 3 * 48 - 10, 12), "途中まで集めた日は、残りだけ");
+
+    // 集めてみると、数えたとおりの件数を送る
+    let jobs: Vec<Job> = range.iter().map(|(place, date)| Job::Day { place: *place, date: *date }).collect();
+    e.store().enqueue(&jobs, Priority::Past, false).unwrap();
+    assert_eq!(site.run(&mut e), Step::Idle);
+    assert_eq!(site.sent().len(), 11 + 3 * 48 - 10 + 12);
+    assert_eq!(plan(&mut e), (0, 0, 0), "集め終えた日と、開催のなかった日");
 }
 
 #[test]

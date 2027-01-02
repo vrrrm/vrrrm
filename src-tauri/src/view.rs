@@ -4,9 +4,9 @@ use crate::clock;
 use crate::state::{Answer, AppState, site};
 use jiff::civil::Date;
 use store::{
-    BetType, Comparison, DayDetail, DayMonth, DayRow, MeetingDetail, MemoPage, OddsHistory, PlayerDetail,
-    PlayerFilter, PlayerPage, RaceDetail, RaceKey, RacePage, RunFilter, SearchChoices, SearchPage,
-    SearchQuery, TodayView,
+    BetType, Comparison, DayDetail, DayMonth, DayRow, MeetingDetail, MemoPage, OddsGaps, OddsHistory,
+    PlayerDetail, PlayerFilter, PlayerPage, RaceDetail, RaceKey, RacePage, RunFilter, SearchChoices,
+    SearchPage, SearchQuery, TodayView,
 };
 use tauri::State;
 
@@ -39,9 +39,9 @@ pub fn days(state: State<'_, AppState>, place: Option<i64>, month: String) -> An
     state.with_store(|s| s.days(place, &month))
 }
 
-/// オッズが欠けていて、まだ取れるはずの日
+/// オッズが欠けている日のうち、選んだ範囲のもの
 #[tauri::command(async)]
-pub fn odds_gaps(state: State<'_, AppState>, place: Option<i64>) -> Answer<Vec<DayRow>> {
+pub fn odds_gaps(state: State<'_, AppState>, place: Option<i64>) -> Answer<OddsGaps> {
     state.with_store(|s| s.odds_gaps(place, clock::now()))
 }
 

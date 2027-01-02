@@ -508,15 +508,19 @@ test("オッズの欠けた日とまだ集めていない日を、古い順の�
     const [, place, date] = key.split("/");
     odds.set(`${date}/${place}`, (odds.get(`${date}/${place}`) ?? 0) + 1);
   }
-  const oldest = new Date(Date.parse(day) - 30 * 86_400_000).toISOString().slice(0, 10);
-  const expected = [...held]
-    .filter((key) => key.slice(0, 10) >= oldest && key.slice(0, 10) <= day && odds.get(key) !== 12)
-    .sort()
-    .map((key) => {
-      const [date = "", place] = key.split("/");
-      const [, month, dayOfMonth] = date.split("-").map(Number);
-      return [PLACES.get(Number(place)), `${month}/${dayOfMonth}`, odds.has(key) ? `オッズ ${odds.get(key)}/12R` : "未収集"];
-    });
+  /** 今日から `within` 日前までの、オッズの足りない日 */
+  const missing = (within: number) => {
+    const oldest = new Date(Date.parse(day) - (within - 1) * 86_400_000).toISOString().slice(0, 10);
+    return [...held]
+      .filter((key) => key.slice(0, 10) >= oldest && key.slice(0, 10) <= day && odds.get(key) !== 12)
+      .sort()
+      .map((key) => {
+        const [date = "", place] = key.split("/");
+        const [, month, dayOfMonth] = date.split("-").map(Number);
+        return [PLACES.get(Number(place)), `${month}/${dayOfMonth}`, odds.has(key) ? `オッズ ${odds.get(key)}/12R` : "未収集"];
+      });
+  };
+  const expected = missing(31);
   assert.ok(expected.length > 5 && expected.length <= 20, `${expected.length} 日`);
 
   await app.click("button.tab", "開催・レース");
@@ -524,10 +528,28 @@ test("オッズの欠けた日とまだ集めていない日を、古い順の�
   assert.equal(await app.count(".missing-odds button", `${expected.length} 日分をまとめて集める`), 1);
   assert.equal(await app.count(".missing-odds button.item"), 5);
   await app.click(".missing-odds button", `ほかの ${expected.length - 5} 日も出す`);
-  const shown: string[][] = await app.js(
-    `[...document.querySelectorAll(".missing-odds button.item")].map((b) => [...b.children].map((c) => c.textContent.replace(/\\(.*/, "")))`,
-  );
-  assert.deepEqual(shown, expected);
+  const shown = (): Promise<string[][]> =>
+    app.js(
+      `[...document.querySelectorAll(".missing-odds button.item")].map((b) => [...b.children].map((c) => c.textContent.replace(/\\(.*/, "")))`,
+    );
+  assert.deepEqual(await shown(), expected);
+
+  // 範囲を広げると、もっと前の日も並ぶ
+  const [wider, every] = [missing(60), missing(1e4)];
+  assert.ok(expected.length < wider.length && wider.length < every.length, `${wider.length} 日と ${every.length} 日`);
+  await app.until(".missing-odds p", `これより前にも ${every.length - expected.length} 日あります。`);
+  await app.fill(".missing-odds select", "60");
+  await app.until(".missing-odds h3", `オッズが足りない日 ${wider.length} 日(古い順)`);
+  assert.deepEqual(await shown(), wider);
+  await app.until(".missing-odds p", `これより前にも ${every.length - wider.length} 日あります。`);
+  await app.fill(".missing-odds select", "");
+  await app.until(".missing-odds h3", `オッズが足りない日 ${every.length} 日(古い順)`);
+  assert.deepEqual(await shown(), every);
+  await app.until(".missing-odds button", `古い 20 日分をまとめて集める`);
+  await app.until(".missing-odds p", "70 日より前のオッズが取れるかは、まだ確かめていません。");
+  assert.equal(await app.count(".missing-odds p", "これより前にも"), 0);
+  await app.fill(".missing-odds select", "31");
+  await app.until(".missing-odds h3", `オッズが足りない日 ${expected.length} 日(古い順)`);
 
   // まだ何も集めていない日も、開けば集めるボタンがある
   await app.click(".missing-odds button", "未収集");

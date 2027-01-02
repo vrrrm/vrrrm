@@ -59,6 +59,10 @@ export function FetchButton({ jobs, onFetch, children, title }: FetchProps) {
 interface CollectProps {
   /** 送る件数の見当。多めに見積もる */
   count: number;
+  /** 送ってみないと、`count` より増えるかが分からない */
+  mayGrow?: boolean;
+  /** 集めている間も押せて、後に続けて集める */
+  canAdd?: boolean;
   onCollect: () => Promise<void>;
   /** ボタンの名前 */
   children: ReactNode;
@@ -66,7 +70,7 @@ interface CollectProps {
 }
 
 /** まとめて集めるボタン。何件送るかを、押す前に出す */
-export function CollectButton({ count, onCollect, children, note }: CollectProps) {
+export function CollectButton({ count, mayGrow, canAdd, onCollect, children, note }: CollectProps) {
   const { status, refresh } = useShared();
   const [error, setError] = useState<string | null>(null);
   const left = status ? Math.max(0, status.dailyLimit - status.sentToday) : count;
@@ -76,11 +80,11 @@ export function CollectButton({ count, onCollect, children, note }: CollectProps
   };
   return (
     <>
-      <button type="button" onClick={start} disabled={status?.state === "running"}>
+      <button type="button" onClick={start} disabled={!canAdd && status?.state === "running"}>
         {children}
       </button>
       <p className="muted">
-        最大で約 {count.toLocaleString()} 件を送ります({sendingTime(count)})。
+        {mayGrow ? "まず約" : "最大で約"} {count.toLocaleString()} 件を送ります({sendingTime(count)})。
         {count > left &&
           `今日送れるのは、あと ${left.toLocaleString()} 件です。残りは、日付が変わってから「データ収集」で再開できます。`}
         {note}

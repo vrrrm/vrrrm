@@ -3,6 +3,7 @@ import type { AppInfo, CollectorStatus, Licenses, Overview, SavedData, SavedFile
 import type {
   AlertView,
   BackupState,
+  CollectPlan,
   Comparison,
   DayDetail,
   DayMonth,
@@ -10,6 +11,7 @@ import type {
   Imported,
   MeetingDetail,
   MemoPage,
+  OddsGaps,
   OddsHistory,
   PlayerDetail,
   PlayerFilter,
@@ -41,7 +43,8 @@ export const api = {
   today: () => invoke<TodayView>("today"),
   dayMonths: (place: number | null) => invoke<DayMonth[]>("day_months", { place }),
   days: (place: number | null, month: string) => invoke<DayRow[]>("days", { place, month }),
-  oddsGaps: (place: number | null) => invoke<DayRow[]>("odds_gaps", { place }),
+  /** オッズの足りない日。どこまで前から並べるかは `setGapDays` で決める */
+  oddsGaps: (place: number | null) => invoke<OddsGaps>("odds_gaps", { place }),
   /** 集めたレースの中に、結果の足りないものがある日。`oddsGaps` にある日は除く */
   resultGaps: (place: number | null) => invoke<DayRow[]>("result_gaps", { place }),
   day: (place: number, date: string) => invoke<DayDetail | null>("day", { place, date }),
@@ -95,7 +98,9 @@ export const api = {
   collectToday: () => invoke<void>("collect_today"),
   /** `place` が `null` なら全場 */
   collectRecent: (place: number | null) => invoke<void>("collect_recent", { place }),
-  collectRange: (place: number, from: string, to: string) => invoke<void>("collect_range", { place, from, to }),
+  /** 期間を集めると何件送るかを数える。まだ送らない。`place` が `null` なら全場 */
+  planRange: (place: number | null, from: string, to: string) => invoke<CollectPlan>("plan_range", { place, from, to }),
+  collectRange: (place: number | null, from: string, to: string) => invoke<void>("collect_range", { place, from, to }),
   /** `oddsGaps` の日を、古い日から `days` 日分だけ集める */
   collectGaps: (place: number | null, days: number) => invoke<void>("collect_gaps", { place, days }),
   /** 選手の戦績のうち、まだ集めていないレースを、新しいほうから `races` レース分だけ集める */
@@ -107,6 +112,8 @@ export const api = {
 
   settings: () => invoke<Settings>("settings"),
   setKeepPredictions: (on: boolean) => invoke<void>("set_keep_predictions", { on }),
+  /** `null` なら、見つかった日をすべて並べる */
+  setGapDays: (within: number | null) => invoke<void>("set_gap_days", { within }),
   setCheckUpdates: (on: boolean) => invoke<void>("set_check_updates", { on }),
 
   licenses: () => invoke<Licenses>("licenses"),

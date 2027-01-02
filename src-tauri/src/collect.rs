@@ -6,7 +6,7 @@ use crate::view::{race_key, read_date};
 use collector::{Limits, RunState};
 use jiff::civil::Date;
 use serde::Serialize;
-use store::{DayRow, Job, Priority, RaceKey, Resource, RunFilter};
+use store::{CollectPlan, DayRow, Job, Priority, RaceKey, Resource, RunFilter};
 use tauri::State;
 
 /// 期間の指定を間違えて、大量の依頼を並べないための上限
@@ -131,17 +131,32 @@ pub fn collect_recent(state: State<'_, AppState>, place: Option<u8>) -> Answer<(
     state.collect(&jobs, Priority::Past)
 }
 
+/// 期間を集めると、何件送ることになるか。数えるだけで、何も送らない
 #[tauri::command(async)]
-pub fn collect_range(state: State<'_, AppState>, place: u8, from: String, to: String) -> Answer<()> {
-    let jobs = days(known_place(place)?, &from, &to, clock::now().date())?;
+pub fn plan_range(
+    state: State<'_, AppState>,
+    place: Option<u8>,
+    from: String,
+    to: String,
+) -> Answer<CollectPlan> {
+    let now = clock::now();
+    let days = days(place, &from, &to, now.date())?;
+    state.with_store(|s| s.collect_plan(&days, now))
+}
+
+/// `place` がなければ、全場
+#[tauri::command(async)]
+pub fn collect_range(state: State<'_, AppState>, place: Option<u8>, from: String, to: String) -> Answer<()> {
+    let days = days(place, &from, &to, clock::now().date())?;
+    let jobs: Vec<Job> = days.into_iter().map(|(place, date)| Job::Day { place, date }).collect();
     state.collect(&jobs, Priority::Past)
 }
 
-/// オッズが欠けている日を、古い日から `days` 日分だけ集める
+/// 「オッズが足りない日」に並べた日を、古い日から `days` 日分だけ集める
 #[tauri::command(async)]
 pub fn collect_gaps(state: State<'_, AppState>, place: Option<i64>, days: usize) -> Answer<()> {
     let gaps = state.with_store(|s| s.odds_gaps(place, clock::now()))?;
-    let jobs = gaps.iter().take(days).map(day_job).collect::<Answer<Vec<_>>>()?;
+    let jobs = gaps.days.iter().take(days).map(day_job).collect::<Answer<Vec<_>>>()?;
     state.collect(&jobs, Priority::Past)
 }
 
@@ -232,7 +247,12 @@ fn day_job(day: &DayRow) -> Answer<Job> {
     Ok(Job::Day { place: known_place(place)?, date: read_date(&day.date)? })
 }
 
-fn days(place: u8, from: &str, to: &str, today: Date) -> Answer<Vec<Job>> {
+/// 期間の、場と日付の組。古い日から、同じ日は場の順
+fn days(place: Option<u8>, from: &str, to: &str, today: Date) -> Answer<Vec<(u8, Date)>> {
+    let places = match place {
+        Some(place) => vec![known_place(place)?],
+        None => PLACES.collect(),
+    };
     let read = |s: &str| s.parse::<Date>().map_err(|_| format!("日付が正しくありません: {s}"));
     let (from, to) = (read(from)?, read(to)?);
     if from > to {
@@ -241,15 +261,14 @@ fn days(place: u8, from: &str, to: &str, today: Date) -> Answer<Vec<Job>> {
     if to > today {
         return Err("終了日は今日までにしてください".to_owned());
     }
-    let days: Vec<Job> = std::iter::successors(Some(from), |d| d.tomorrow().ok())
+    let dates: Vec<Date> = std::iter::successors(Some(from), |d| d.tomorrow().ok())
         .take_while(|d| *d <= to)
         .take(MAX_DAYS + 1)
-        .map(|date| Job::Day { place, date })
         .collect();
-    if days.len() > MAX_DAYS {
+    if dates.len() > MAX_DAYS {
         return Err(format!("一度に指定できるのは{MAX_DAYS}日までです"));
     }
-    Ok(days)
+    Ok(dates.into_iter().flat_map(|date| places.iter().map(move |place| (*place, date))).collect())
 }
 
 #[cfg(test)]
@@ -260,12 +279,19 @@ mod tests {
     #[test]
     fn a_range_includes_both_ends() {
         let today = date(2026, 12, 29);
-        let got = days(3, "2026-12-30", "2026-12-30", today);
+        let got = days(Some(3), "2026-12-30", "2026-12-30", today);
         assert!(got.is_err(), "未来の日");
-        let got = days(3, "2026-11-29", "2026-12-01", today).unwrap();
-        assert_eq!(got.first(), Some(&Job::Day { place: 3, date: date(2026, 11, 29) }));
-        assert_eq!(got.last(), Some(&Job::Day { place: 3, date: date(2026, 12, 1) }));
-        assert_eq!(got.len(), 3);
+        let got = days(Some(3), "2026-11-29", "2026-12-01", today).unwrap();
+        assert_eq!(got, [(3, date(2026, 11, 29)), (3, date(2026, 11, 30)), (3, date(2026, 12, 1))]);
+    }
+
+    #[test]
+    fn all_places_are_taken_day_by_day() {
+        let got = days(None, "2026-11-30", "2026-12-01", date(2026, 12, 29)).unwrap();
+        let want = [date(2026, 11, 30), date(2026, 12, 1)].map(|d| [2, 3, 4, 5, 6].map(|place| (place, d)));
+        assert_eq!(got, want.concat());
+        let year = days(None, "2025-12-29", "2026-12-29", date(2026, 12, 29)).unwrap();
+        assert_eq!(year.len(), 366 * 5, "上限は、場の数ではなく日数で見る");
     }
 
     #[test]
@@ -294,8 +320,9 @@ mod tests {
     fn wrong_ranges_are_refused() {
         let today = date(2026, 12, 29);
         for (from, to) in [("2026-12-02", "2026-12-01"), ("", "2026-12-01"), ("2020-01-01", "2026-12-01")] {
-            assert!(days(3, from, to, today).is_err(), "{from} {to}");
+            assert!(days(Some(3), from, to, today).is_err(), "{from} {to}");
         }
+        assert!(days(Some(7), "2026-12-01", "2026-12-01", today).is_err());
         assert!(known_place(1).is_err() && known_place(7).is_err() && known_place(2).is_ok());
     }
 }

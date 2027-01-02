@@ -13,7 +13,7 @@ closeAt: string | null,
  */
 checkedAt: string | null, 
 /**
- * 知らせた時刻。まだなら `None`
+ * 知らせた時刻。まだか、その後に締切が遅くなって知らせ直すなら `None`
  */
 notifiedAt: string | null, };
 
@@ -47,6 +47,23 @@ madeAt: string | null,
  * 控えを作るように知らせるか
  */
 due: boolean, };
+
+/**
+ * 期間を集めると、何件送ることになるか
+ */
+export type CollectPlan = { 
+/**
+ * 開催があったと分かっていて、集めるものが残っている日の数。同じ日に2場であれば2
+ */
+days: number, 
+/**
+ * その日の分で送る件数。最終レースが分からなければ 12 レースとみなすので、多めになる
+ */
+requests: number, 
+/**
+ * 開催があったかどうかが分からない日の数。1件送って確かめ、開催があれば、その日の分も送る
+ */
+unknown: number, };
 
 /**
  * これからの開催
@@ -291,6 +308,27 @@ startAt: string, closeAt: string | null,
  * この時刻を公式サイトで確かめたとき
  */
 checkedAt: string | null, saved: boolean, };
+
+/**
+ * オッズの足りない日の一覧
+ */
+export type OddsGaps = { 
+/**
+ * 何日前までを並べたか。`None` なら、見つかったすべて
+ */
+within: number | null, 
+/**
+ * `within` に選べる日数。ほかに、すべても選べる
+ */
+choices: Array<number>, 
+/**
+ * 古い順
+ */
+days: Array<DayRow>, 
+/**
+ * 並べた範囲より前にある、オッズの足りない日の数
+ */
+older: number, };
 
 export type OddsHistory = { points: Array<OddsPoint>, lines: Array<OddsLine>, };
 

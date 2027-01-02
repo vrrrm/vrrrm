@@ -13,8 +13,6 @@ const MAX_ATTEMPTS: i64 = 3;
 /// 断られたときに `Retry-After` がなければ、再開しても開き直しても、この時間は送らない
 const REFUSED_HOLD: Duration = Duration::from_secs(60);
 const MAX_HOLD: Duration = Duration::from_secs(3600);
-/// 最終レースの番号が分からないとき
-const USUAL_RACES: i64 = 12;
 
 #[derive(Debug, Clone)]
 pub struct Limits {
@@ -215,18 +213,8 @@ impl<T: Transport, C: Clock> Engine<T, C> {
         if self.store.is_empty(&first)? {
             return Ok(Plan::Done);
         }
-        let last = self.store.final_race_no(place, date)?.unwrap_or(USUAL_RACES);
-        let mut jobs = Vec::new();
-        for race_no in 1..=last {
-            let key = RaceKey::new(place.into(), date, race_no)?;
-            for r in [Resource::Info(key), Resource::Program(key), Resource::Result(key), Resource::Odds(key)]
-            {
-                if self.store.should_fetch(&r, now)? {
-                    jobs.push(Job::Fetch(r));
-                }
-            }
-        }
-        Ok(Plan::Expand(jobs))
+        let needs = self.store.day_needs(place, date, now)?;
+        Ok(Plan::Expand(needs.into_iter().map(Job::Fetch).collect()))
     }
 
     fn send(&mut self, target: &str, request: &Request) -> Result<Result<Response, String>, StoreError> {

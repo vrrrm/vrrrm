@@ -2,9 +2,12 @@
 
 use crate::{Store, StoreError, clock::stamp};
 use jiff::civil::{Date, DateTime};
-use parse::{ParseError, Resource};
+use parse::{ParseError, RaceKey, Resource};
 use rusqlite::{Connection, OptionalExtension};
 use std::{fmt, str::FromStr};
+
+/// 最終レースの番号が分からないとき
+const USUAL_RACES: i64 = 12;
 
 pub(crate) const HALT_REASON: &str = "collector_halt";
 pub(crate) const HOLD_UNTIL: &str = "collector_hold_until";
@@ -213,6 +216,22 @@ impl Store {
             )
             .optional()?
             .flatten())
+    }
+
+    /// 開催があった日の1日分のうち、これから取りに行くもの。最終レースが分からなければ、12 レースとみなす
+    pub fn day_needs(&self, place: u8, date: Date, now: DateTime) -> Result<Vec<Resource>, StoreError> {
+        let last = self.final_race_no(place, date)?.unwrap_or(USUAL_RACES);
+        let mut needs = Vec::new();
+        for race_no in 1..=last {
+            let key = RaceKey::new(place.into(), date, race_no)?;
+            for r in [Resource::Info(key), Resource::Program(key), Resource::Result(key), Resource::Odds(key)]
+            {
+                if self.should_fetch(&r, now)? {
+                    needs.push(r);
+                }
+            }
+        }
+        Ok(needs)
     }
 
     /// 送る直前に呼ぶ。途中でアプリが落ちても、送った数には入る

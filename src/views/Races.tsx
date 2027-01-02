@@ -155,20 +155,41 @@ const BULK = 20;
 
 /** オッズは後から取れなくなるかもしれないので、まだ集めていない日と欠けている日を、一覧の先頭にも出す */
 function OddsGaps({ place, ...list }: { place: number | null } & ListProps) {
-  const { revision } = useShared();
+  const { revision, touch } = useShared();
+  const [failed, setFailed] = useState<string | null>(null);
   const { data, error } = useQuery(`gaps/${place}`, () => api.oddsGaps(place), { revision, keep: true });
   if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data?.length) return null;
+  if (!data || data.days.length + data.older === 0) return null;
+  const { within, choices, days, older } = data;
+  const change = (value: string) => {
+    setFailed(null);
+    api.setGapDays(value === "" ? null : Number(value)).then(touch, (e) => setFailed(String(e)));
+  };
   return (
     <div className="gaps missing-odds">
-      <h3 className="date">オッズが足りない日 {data.length} 日(古い順)</h3>
+      <h3 className="date">オッズが足りない日 {days.length} 日(古い順)</h3>
+      <label className="row">
+        並べる範囲{" "}
+        <select value={within ?? ""} onChange={(e) => change(e.target.value)}>
+          {choices.map((n) => (
+            <option key={n} value={n}>
+              {n} 日前まで
+            </option>
+          ))}
+          <option value="">見つかったすべて</option>
+        </select>
+      </label>
+      <ErrorText>{failed}</ErrorText>
       <p className="muted">
-        直近の約1か月分です。公式サイトにいつまで残るかは分かっていないので、早めに集めてください。未収集の日は、集めた出走表の過去成績などから見つけたものです。
+        {older > 0 && `これより前にも ${older} 日あります。`}
+        {days.length > 0 &&
+          "公式サイトにいつまで残るかは分かっていないので、早めに集めてください。未収集の日は、集めた出走表の過去成績などから見つけたものです。"}
+        {within === null && "70 日より前のオッズが取れるかは、まだ確かめていません。"}
       </p>
-      <CollectGaps place={place} days={data.slice(0, BULK)} rest={data.length > BULK} />
+      {days.length > 0 && <CollectGaps place={place} days={days.slice(0, BULK)} rest={days.length > BULK} />}
       <GapDays
         {...list}
-        days={data}
+        days={days}
         fewer="古い日だけにする"
         label={(d) => (d.races === 0 ? "未収集" : `オッズ ${d.odds}/${d.odds + missingOdds(d)}R`)}
       />

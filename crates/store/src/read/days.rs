@@ -1,15 +1,20 @@
 use super::line::RaceLine;
 use super::times::{NextRace, moment, next_race};
-use crate::policy::{self, PARTIAL_RESULT};
+use crate::policy::{self, DEFAULT_WATCH, PARTIAL_RESULT, WATCH_CHOICES};
 use crate::{Store, StoreError};
 use jiff::{
     ToSpan,
     civil::{Date, DateTime},
 };
-use parse::{BetType, ComingMeeting};
+use parse::{BetType, ComingMeeting, RaceKey, Resource};
 use rusqlite::{OptionalExtension, Row, named_params};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::HashSet;
+
+const GAP_DAYS: &str = "gap_days";
+/// `GAP_DAYS` が、見つかったすべてのとき
+const ALL_GAPS: &str = "all";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
@@ -145,6 +150,34 @@ fn coming_row(c: ComingMeeting) -> ComingRow {
     }
 }
 
+/// オッズの足りない日の一覧
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct OddsGaps {
+    /// 何日前までを並べたか。`None` なら、見つかったすべて
+    pub within: Option<i64>,
+    /// `within` に選べる日数。ほかに、すべても選べる
+    pub choices: Vec<i64>,
+    /// 古い順
+    pub days: Vec<DayRow>,
+    /// 並べた範囲より前にある、オッズの足りない日の数
+    pub older: usize,
+}
+
+/// 期間を集めると、何件送ることになるか
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct CollectPlan {
+    /// 開催があったと分かっていて、集めるものが残っている日の数。同じ日に2場であれば2
+    pub days: i64,
+    /// その日の分で送る件数。最終レースが分からなければ 12 レースとみなすので、多めになる
+    pub requests: i64,
+    /// 開催があったかどうかが分からない日の数。1件送って確かめ、開催があれば、その日の分も送る
+    pub unknown: i64,
+}
+
 /// 開催の一覧にある日と、レースだけ取れている日の両方
 const ALL_DAYS: &str = "(SELECT place_code, race_date FROM race_days
                          UNION SELECT place_code, race_date FROM races)";
@@ -252,10 +285,41 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// オッズが欠けている、最近の日。まだ集めていない日も入る。
+    /// オッズが欠けている日のうち、`gap_days` で選んだ範囲のもの。まだ集めていない日も入る。
     /// いつまで取れるか分からないので、古い日から
-    pub fn odds_gaps(&self, place: Option<i64>, now: DateTime) -> Result<Vec<DayRow>, StoreError> {
-        let (from, before) = policy::watched_days(now);
+    pub fn odds_gaps(&self, place: Option<i64>, now: DateTime) -> Result<OddsGaps, StoreError> {
+        let within = self.gap_days()?;
+        let from = policy::watched_days(within, now).0.to_string();
+        let mut days = self.missing_odds(place, now)?;
+        let shown = days.split_off(days.partition_point(|d| d.date < from));
+        let choices = WATCH_CHOICES.to_vec();
+        Ok(OddsGaps { within, choices, days: shown, older: days.len() })
+    }
+
+    /// オッズが足りない日を、何日前まで並べるか。`None` なら、見つかったすべて
+    pub fn gap_days(&self) -> Result<Option<i64>, StoreError> {
+        Ok(match self.setting(GAP_DAYS)?.as_deref() {
+            Some(ALL_GAPS) => None,
+            saved => {
+                let days = saved.and_then(|v| v.parse().ok()).filter(|d| WATCH_CHOICES.contains(d));
+                Some(days.unwrap_or(DEFAULT_WATCH))
+            }
+        })
+    }
+
+    /// 選べない日数なら、変えずに偽を返す
+    pub fn set_gap_days(&self, within: Option<i64>) -> Result<bool, StoreError> {
+        let known = within.is_none_or(|days| WATCH_CHOICES.contains(&days));
+        if known {
+            let value = within.map_or(ALL_GAPS.to_owned(), |days| days.to_string());
+            self.set_setting(GAP_DAYS, Some(&value))?;
+        }
+        Ok(known)
+    }
+
+    /// 終わった開催日のうち、オッズが欠けているもの。古い日から
+    fn missing_odds(&self, place: Option<i64>, now: DateTime) -> Result<Vec<DayRow>, StoreError> {
+        let (from, before) = policy::watched_days(None, now);
         let columns = day_columns();
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {columns}
@@ -283,11 +347,43 @@ impl Store {
         Ok(gaps)
     }
 
+    /// 場と日付の組を集めると、何件送ることになるか。取り直すかどうかは、集めるときと同じ決まりで見る
+    pub fn collect_plan(&self, days: &[(u8, Date)], now: DateTime) -> Result<CollectPlan, StoreError> {
+        let mut plan = CollectPlan::default();
+        let dates = || days.iter().map(|(_, date)| *date);
+        let (Some(from), Some(to)) = (dates().min(), dates().max()) else { return Ok(plan) };
+        let held = self
+            .conn
+            .prepare_cached(&format!(
+                "SELECT place_code, race_date FROM (SELECT * FROM {ALL_DAYS} UNION {PAST_DAYS})
+                  WHERE race_date BETWEEN :from AND :to"
+            ))?
+            .query_map(
+                named_params! {
+                    ":from": from.to_string(), ":to": to.to_string(),
+                    ":first": day_start(from), ":end": day_start(to) + 1000,
+                },
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            .collect::<Result<HashSet<(i64, String)>, _>>()?;
+        for &(place, date) in days {
+            let first = Resource::Info(RaceKey::new(place.into(), date, 1)?);
+            if !held.contains(&(place.into(), date.to_string())) || self.is_empty(&first)? {
+                plan.unknown += i64::from(self.should_fetch(&first, now)?);
+                continue;
+            }
+            let needs = self.day_needs(place, date, now)?.len() as i64;
+            plan.requests += needs;
+            plan.days += i64::from(needs > 0);
+        }
+        Ok(plan)
+    }
+
     /// 集めたレースの中に、結果がないか、途中のままのものがある日。
     /// 選手の戦績から1レースだけ集めた日もあるので、手を付けていないレースは数えない。
     /// 結果は後からでも取れるので、新しい日から。オッズも足りない日は `odds_gaps` にあるので除く
     pub fn result_gaps(&self, place: Option<i64>, now: DateTime) -> Result<Vec<DayRow>, StoreError> {
-        let (from, before) = policy::watched_days(now);
+        let (from, before) = policy::watched_days(self.gap_days()?, now);
         let from = from.to_string();
         let columns = day_columns();
         let mut stmt = self.conn.prepare_cached(&format!(
