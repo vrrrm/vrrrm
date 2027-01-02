@@ -461,6 +461,12 @@ test("レースを前後に移っても、選んだ賭式と見ている部分�
     await app.press("ArrowLeft");
     assert.equal(await app.count("h3", "12R "), 1, own);
   }
+  // Alt と一緒に押すのは、画面を進むとき。進む先がなくても、グラフは動かさない
+  const read = await app.text("figure.chart p");
+  await app.press("ArrowRight", { alt: true });
+  assert.equal(await app.text("figure.chart p"), read);
+  await app.press("ArrowRight");
+  assert.notEqual(await app.text("figure.chart p"), read);
   // ほかの画面で押しても、隠れているレースは動かない
   await app.click("button.tab", "本日の開催");
   await app.press("ArrowLeft");
@@ -501,6 +507,12 @@ test("レースの中の見出しへ、どれでもすぐに移れる", async ()
     await check(title);
   }
   await app.resize(SIZE.width, SIZE.height);
+  // 賭式を替えると、推移の見出しも替わる
+  for (const bet of ["3連複", "単勝"]) {
+    await app.click(".chips button", bet);
+    await app.until(".titles button", `${bet}オッズの推移`);
+    await check(`${bet}オッズの推移`);
+  }
   await app.click(".chips button", "一覧");
   assert.equal(await app.count(".titles"), 0);
 });
