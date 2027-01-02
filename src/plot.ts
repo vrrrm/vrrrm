@@ -2,6 +2,16 @@
 export const linePath = (points: readonly (readonly [number, number] | null)[]) =>
   points.map((p, i) => (p ? `${points[i - 1] ? "L" : "M"}${p[0]},${p[1]}` : "")).join("");
 
+/** 値をすべて含む、きりのよい目盛り。小さい順に、2本から5本。値は整数のミリ秒 */
+export function niceTicks(values: readonly number[]): number[] {
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const span = (step: number) => Math.max(1, Math.ceil(high / step) - Math.floor(low / step));
+  let step = 10;
+  for (const factor of [2, 2.5, 2, 2, 2.5, 2, 2, 2.5, 2]) if (span(step) > 4) step *= factor;
+  const first = Math.floor(low / step);
+  return Array.from({ length: span(step) + 1 }, (_, i) => (first + i) * step);
+}
+
 /** 上から順に並んだ位置を、`gap` 以上離す。はみ出す分は、下から詰め直す */
 export function spread(ys: readonly number[], gap: number, bottom: number): number[] {
   const out = [...ys];

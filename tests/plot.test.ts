@@ -1,12 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lapLabel } from "../src/format.ts";
-import { linePath, pickLabels, spread } from "../src/plot.ts";
+import { linePath, niceTicks, pickLabels, spread } from "../src/plot.ts";
 
 test("値のない所では線を切る", () => {
   assert.equal(linePath([[0, 1], [2, 3], null, [4, 5], [6, 7]]), "M0,1L2,3M4,5L6,7");
   assert.equal(linePath([null, [1, 1]]), "M1,1");
   assert.equal(linePath([]), "");
+});
+
+test("目盛りは、きりのよい値ですべての走を含む", () => {
+  assert.deepEqual(niceTicks([3363, 3399]), [3360, 3370, 3380, 3390, 3400]);
+  assert.deepEqual(niceTicks([3340, 3484]), [3300, 3350, 3400, 3450, 3500]);
+  assert.deepEqual(niceTicks([60, 300, 90]), [0, 100, 200, 300]);
+  assert.deepEqual(niceTicks([3400]), [3400, 3410], "1つだけでも高さが 0 にならない");
+  assert.deepEqual(niceTicks([-20, 10]), [-20, -10, 0, 10]);
+  for (const values of [[0, 9999], [3291, 3345], [100, 101], [3000, 4000]]) {
+    const ticks = niceTicks(values);
+    assert.ok(ticks.length >= 2 && ticks.length <= 5 && ticks[0]! <= values[0]! && ticks.at(-1)! >= values[1]!, String(values));
+  }
 });
 
 test("重なる位置は離し、下にはみ出さない", () => {

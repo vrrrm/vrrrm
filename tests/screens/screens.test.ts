@@ -40,6 +40,8 @@ interface Run {
   /** 周の番号の順に並べた順位。最後まで走っていれば、終わりはゴール */
   ranks?: number[];
   full?: boolean;
+  /** 試走タイム、競走タイム、ST。秒。記録がなければ 0 */
+  times: Record<"試走タイム" | "競走タイム" | "ST", number>;
 }
 
 /** 保存した応答だけから集めた、この選手の走。集めた結果があれば、過去成績より優先する */
@@ -58,6 +60,7 @@ function runsOf(code: string): Map<string, Run> {
           track: r.situationCode,
           counted: counted({ ...r, order }),
           order: finished(order),
+          times: { 試走タイム: Number(r.trialTime), 競走タイム: Number(r.raceTime), ST: Number(r.stTime) },
         });
       }
     }
@@ -79,6 +82,7 @@ function runsOf(code: string): Map<string, Run> {
       handicap: entry.handicap,
       ranks,
       full: ranks.length === grandNoteList.length,
+      times: { 試走タイム: Number(entry.trialRunTime), 競走タイム: Number(row.raceTime), ST: Number(row.st) },
     });
   }
   return runs;
@@ -676,6 +680,46 @@ test("選手の成績は、絞っても戦績の行と合い、レース運び�
     await app.click(".filter button", "条件を消す");
     await check("条件を消した後", () => true);
   }
+});
+
+test("タイムの推移は、選んだ走路の走だけを並べ、どの走の値も読める", async () => {
+  await openRace(12);
+  const [winner] = readRaw(demo.db, `result/3/${day}/12`).raceResult;
+  await app.click("table.results button", name(winner.playerName));
+  const runs = [...runsOf(winner.playerCode).values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-50);
+  const marks = async () => [await app.count(".plot circle"), await app.count(".plot .miss")];
+  const check = async (label: "試走タイム" | "競走タイム" | "ST", track: number | null) => {
+    await app.until("figure.chart figcaption", `${label}の推移(直近 ${runs.length} 走`);
+    const placed = runs.filter((r) => r.counted && (track === null || r.track === track) && r.times[label] > 0);
+    assert.ok(placed.length > 1 && (track === null || placed.length < runs.length), `${label} を比べられるデータがない`);
+    for (let i = 0; i < 100 && (await marks())[0] !== placed.length; i++) await sleep(50);
+    assert.deepEqual(await marks(), [placed.length, runs.length - placed.length], label);
+  };
+  await app.until("figure.chart figcaption", "着順の推移");
+  await app.click("figure.chart .chips button", "ST");
+  await check("ST", null);
+  await app.click("figure.chart .chips button", "競走タイム");
+  await check("競走タイム", 0);
+  await app.click("figure.chart .chips button", "試走タイム");
+  await check("試走タイム", 0);
+
+  // 線につながない走も、矢印キーで値を読める
+  await app.js(`[...document.querySelectorAll("figure.chart svg")].find((e) => e.checkVisibility()).focus()`);
+  const back = runs.toReversed().findIndex((r) => r.track !== 0 && r.times.試走タイム > 0);
+  assert.ok(back >= 0, "良走路でない走がない");
+  for (let i = 0; i < back; i++) await app.press("ArrowLeft");
+  const run = runs.at(-1 - back)!;
+  await app.until("figure.chart .tooltip", run.times.試走タイム.toFixed(2));
+  await app.until("figure.chart .tooltip", dayLabel(run.date, true));
+
+  // 走路状態で絞ると、その走路の走をつなぐ
+  const wet = runs.filter((r) => r.track === 1);
+  await app.fill("[aria-label='戦績の走路状態']", "1");
+  await app.until("figure.chart p", "「湿」の走だけです");
+  assert.ok(wet.length > 0);
+  await app.click(".filter button", "条件を消す");
+  await app.until("figure.chart p", "「良」の走だけです");
+  await app.click("figure.chart .chips button", "着順");
 });
 
 test("戦績のうち、まだ集めていないレースの数と、送る件数が分かる", async () => {

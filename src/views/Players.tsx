@@ -21,7 +21,7 @@ import {
 } from "../format";
 import { LinksContext, type PlayerRef, useQuery, useShared } from "../hooks";
 import Memo from "../Memo";
-import OrderChart from "../OrderChart";
+import RunChart, { type RunValue } from "../RunChart";
 import Compare from "./Compare";
 import ProfileView from "./ProfileView";
 import { BLANK, FilterForm, isFiltered, Pace, runFilter, statFacts, Tracks } from "./runs";
@@ -41,6 +41,8 @@ export default function Players({ player, onSelect }: Props) {
   const [favorites, setFavorites] = useState(false);
   const [home, setHome] = useState("");
   const [rank, setRank] = useState("");
+  /** 推移のグラフに出すもの。選手を替えても、同じものを見比べられるようにする */
+  const [chart, setChart] = useState<RunValue>("order");
   const { data, error } = useQuery(
     [favorites, home, rank, query].join("/"),
     // 次の一覧が届くまで前の一覧を出しておくので、並び順も一覧と一緒に覚える
@@ -135,7 +137,13 @@ export default function Players({ player, onSelect }: Props) {
         ) : rival ? (
           <Compare codes={[code, rival]} onEnd={() => onSelect({ code })} />
         ) : (
-          <PlayerPane key={`${code}/${imports}`} code={code} onCompare={() => setChooser(code)} />
+          <PlayerPane
+            key={`${code}/${imports}`}
+            code={code}
+            chart={chart}
+            onChart={setChart}
+            onCompare={() => setChooser(code)}
+          />
         )}
       </div>
     </section>
@@ -162,6 +170,8 @@ function Star({ player: p }: { player: PlayerRow }) {
   );
 }
 
+/** 良走路のコード */
+const GOOD = 0;
 /** 戦績から1度に集めるレースの数 */
 const BULK = 30;
 /** 1レースに送る件数。レース情報、出走表、結果、オッズ */
@@ -169,7 +179,14 @@ const PER_RACE = 4;
 /** グラフに出す走の数。これより多いと、点が重なって読めない */
 const CHART = 50;
 
-function PlayerPane({ code, onCompare }: { code: string; onCompare: () => void }) {
+interface PaneProps {
+  code: string;
+  chart: RunValue;
+  onChart: (value: RunValue) => void;
+  onCompare: () => void;
+}
+
+function PlayerPane({ code, chart, onChart, onCompare }: PaneProps) {
   const { revision } = useShared();
   const [filter, setFilter] = useState(BLANK);
   const [all, setAll] = useState(false);
@@ -201,7 +218,12 @@ function PlayerPane({ code, onCompare }: { code: string; onCompare: () => void }
         <FilterForm title="成績と戦績を絞る" filter={filter} onChange={setFilter} handicaps={data.handicaps} />
       )}
       <Stats detail={data} />
-      <OrderChart rows={history.rows.slice(0, CHART)} />
+      <RunChart
+        rows={history.rows.slice(0, CHART)}
+        value={chart}
+        onValue={onChart}
+        track={numberOf(filter.track) ?? GOOD}
+      />
       <h4>戦績</h4>
       {history.rows.length > 0 ? (
         <>
