@@ -109,8 +109,16 @@ async function freePort(): Promise<number> {
 
 export type App = Awaited<ReturnType<typeof openApp>>;
 
-/** `now` は、アプリに今だと思わせる日本時間(例 `2026-12-31T16:30:00`)。`pick` は、ファイルを選ぶ画面の代わりに渡す場所 */
-export async function openApp({ dir, db }: { dir: string; db: string }, { now, pick }: { now?: string; pick?: string } = {}) {
+interface Options {
+  /** アプリに今だと思わせる日本時間(例 `2026-12-31T16:30:00`) */
+  now?: string;
+  /** ファイルを選ぶ画面の代わりに渡す場所 */
+  pick?: string;
+  /** 公式サイトの代わりに送る先。なければ、どこにも届かない */
+  site?: string;
+}
+
+export async function openApp({ dir, db }: { dir: string; db: string }, { now, pick, site }: Options = {}) {
   assert.ok(fs.existsSync(EXE), "先に npm run tauri build -- --debug --no-bundle でアプリを作ってください");
   const [port, closed] = [await freePort(), await freePort()];
   const child = spawn(EXE, [], {
@@ -118,7 +126,7 @@ export async function openApp({ dir, db }: { dir: string; db: string }, { now, p
     env: {
       ...process.env,
       AUTORACE_DB: db,
-      AUTORACE_SITE: `http://127.0.0.1:${closed}`,
+      AUTORACE_SITE: site ?? `http://127.0.0.1:${closed}`,
       WEBVIEW2_USER_DATA_FOLDER: path.join(dir, "webview"),
       AUTORACE_DEBUG_PORT: String(port),
       ...(now && { AUTORACE_NOW: now }),
@@ -181,8 +189,8 @@ export async function openApp({ dir, db }: { dir: string; db: string }, { now, p
     `[...document.querySelectorAll(${JSON.stringify(selector)})]
        .filter((e) => e.checkVisibility() && e.textContent.includes(${JSON.stringify(text)}))`;
 
-  const until = async (selector: string, text = "") => {
-    for (const end = Date.now() + 15_000; !(await js(`${all(selector, text)}.length > 0`)); await sleep(50)) {
+  const until = async (selector: string, text = "", limit = 15_000) => {
+    for (const end = Date.now() + limit; !(await js(`${all(selector, text)}.length > 0`)); await sleep(50)) {
       if (Date.now() > end) throw new Error(`待っても出ない: ${selector} ${text}\n${await js("document.body.innerText")}`);
     }
   };

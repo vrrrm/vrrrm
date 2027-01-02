@@ -12,6 +12,8 @@ const ALERT_MINUTES: &str = "alert_minutes";
 /// 締切の何分前に知らせるか。選べる値と、選ばないときの値
 const ALERT_CHOICES: [i64; 7] = [1, 2, 3, 5, 10, 15, 30];
 const DEFAULT_MINUTES: i64 = 5;
+/// 知らせるのがこれより早すぎたことになったら、もう一度知らせる。1〜2分の変更では知らせ直さない
+const TOO_EARLY_MINUTES: i64 = 3;
 
 /// 知らせると決めたレース
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -27,7 +29,7 @@ pub struct AlertRow {
     pub close_at: Option<String>,
     /// この時刻を公式サイトで確かめたとき
     pub checked_at: Option<String>,
-    /// 知らせた時刻。まだなら `None`
+    /// 知らせた時刻。まだか、その後に締切が遅くなって知らせ直すなら `None`
     pub notified_at: Option<String>,
 }
 
@@ -102,19 +104,24 @@ impl Store {
     pub fn due_alerts(&self, now: DateTime) -> Result<Vec<AlertRow>, StoreError> {
         let until = stamp(now.saturating_add(Span::new().minutes(self.alert_minutes()?)));
         let now = stamp(now);
-        let mut rows = self.alerts_waiting(&now)?;
-        rows.retain(|r| r.close_at.as_ref().is_some_and(|close| *close > now && *close <= until));
+        let mut rows = self.alerts_of_today(&now)?;
+        rows.retain(|r| {
+            r.notified_at.is_none()
+                && r.close_at.as_ref().is_some_and(|close| *close > now && *close <= until)
+        });
         Ok(rows)
     }
 
-    /// まだ知らせていないものだけを読む。数秒おきに呼ぶので、なければほかの表は読まない
-    fn alerts_waiting(&self, now: &str) -> Result<Vec<AlertRow>, StoreError> {
+    /// 数秒おきに呼ぶので、今日の分を選んでいなければ、ほかの表は読まない
+    fn alerts_of_today(&self, now: &str) -> Result<Vec<AlertRow>, StoreError> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT race_id FROM user_alerts WHERE notified_at IS NULL
-                AND race_id / 1000 = CAST(REPLACE(substr(?1, 1, 10), '-', '') AS INTEGER) ORDER BY race_id",
+            "SELECT race_id, notified_at FROM user_alerts
+              WHERE race_id / 1000 = CAST(REPLACE(substr(?1, 1, 10), '-', '') AS INTEGER) ORDER BY race_id",
         )?;
-        let ids = stmt.query_map([now], |r| r.get(0))?.collect::<Result<Vec<i64>, _>>()?;
-        ids.into_iter().map(|id| self.alert_row(&RaceKey::from_id(id)?, None)).collect()
+        let saved = stmt
+            .query_map([now], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<(i64, Option<String>)>, _>>()?;
+        saved.into_iter().map(|(id, told)| self.alert_row(&RaceKey::from_id(id)?, told)).collect()
     }
 
     pub fn mark_alerted(&self, race: &RaceKey, now: DateTime) -> Result<(), StoreError> {
@@ -126,16 +133,20 @@ impl Store {
     fn alert_row(&self, race: &RaceKey, notified_at: Option<String>) -> Result<AlertRow, StoreError> {
         let times = self.race_times(race.place.into(), race.date, self.hold_today(race.date)?.as_ref())?;
         let time = times.into_iter().find(|t| t.race_no == i64::from(race.race_no));
-        let at = |time: Option<&String>| moment(race.date, time.map(String::as_str)).map(stamp);
+        let at = |time: Option<&String>| moment(race.date, time.map(String::as_str));
+        let close = at(time.as_ref().and_then(|t| t.close.as_ref()));
+        // 知らせた後に締切が遅くなっていれば、その知らせでは早すぎる
+        let early = Span::new().minutes(self.alert_minutes()? + TOO_EARLY_MINUTES);
+        let in_time = |told: &String| close.is_none_or(|t| *told > stamp(t.saturating_sub(early)));
         Ok(AlertRow {
             place: race.place.into(),
             date: race.date.to_string(),
             race_no: race.race_no.into(),
-            start_at: at(time.as_ref().and_then(|t| t.start.as_ref())),
-            close_at: at(time.as_ref().and_then(|t| t.close.as_ref())),
+            start_at: at(time.as_ref().and_then(|t| t.start.as_ref())).map(stamp),
+            close_at: close.map(stamp),
             checked_at: time.as_ref().and_then(|t| t.checked_at.clone()),
             race_name: time.and_then(|t| t.race_name),
-            notified_at,
+            notified_at: notified_at.filter(in_time),
         })
     }
 

@@ -216,6 +216,31 @@ fn alerts_become_due_before_the_vote_closes() {
 }
 
 #[test]
+fn an_alert_is_given_again_when_the_race_is_put_off() {
+    let mut s = on_the_day();
+    let at = |h, m| day(26).at(h, m, 0, 0);
+    let one = key(3, 26, 1);
+    assert!(s.add_alert(&one, at(9, 0)).unwrap());
+    let due = |s: &Store, t| s.due_alerts(t).unwrap().len();
+    let told = |s: &Store| s.alerts(at(10, 50)).unwrap()[0].notified_at.clone();
+    // 締切 10:54 の5分前に知らせた
+    s.mark_alerted(&one, at(10, 49)).unwrap();
+    let put_off = |s: &mut Store, start: &str, close: &str| {
+        s.ingest(&Resource::HoldToday, &hold(1, start, close), at(10, 50)).unwrap();
+    };
+    put_off(&mut s, "10:58", "10:56");
+    assert_eq!((due(&s, at(10, 51)), told(&s).is_some()), (0, true), "2分の遅れでは、知らせ直さない");
+    put_off(&mut s, "11:20", "11:18");
+    assert_eq!(told(&s), None, "まだ知らせていないのと同じ");
+    assert_eq!((due(&s, at(11, 12)), due(&s, at(11, 13))), (0, 1));
+    s.mark_alerted(&one, at(11, 13)).unwrap();
+    assert_eq!(due(&s, at(11, 14)), 0);
+    // 早くなったときは、もう知らせてある
+    put_off(&mut s, "11:16", "11:14");
+    assert_eq!((due(&s, at(11, 13)), told(&s).is_some()), (0, true));
+}
+
+#[test]
 fn alerts_are_listed_by_closing_time_across_places() {
     let mut s = on_the_day();
     let kawaguchi = key(2, 26, 1);
