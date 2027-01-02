@@ -39,6 +39,16 @@ npm run tauri build -- --debug --no-bundle
 npm run test:screens
 ```
 
+控えを別の PC に移せるかは、CI が2台の Windows で確かめます。手元でも、同じ PC の中でなら試せます。
+
+```powershell
+node tests/screens/move.ts make target/move
+```
+
+```powershell
+node tests/screens/move.ts restore target/move
+```
+
 ## 架空のデータ
 
 次で、架空の開催の入った DB を作れます。昨日までの伊勢崎と、今日の川口が入ります。`AUTORACE_DB` にこのファイルを指定してアプリを開くと、集めなくても画面を試せます。
