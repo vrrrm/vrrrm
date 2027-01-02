@@ -147,6 +147,25 @@ fn a_copied_folder_can_be_restored_too() {
 }
 
 #[test]
+fn a_write_protected_backup_can_be_restored() {
+    let dir = Dir::new("readonly");
+    let (backup, staged) = (dir.at("控え.db"), dir.at("staged"));
+    let mut s = filled(&dir.at("a.db"));
+    s.save_copy(&backup).unwrap();
+    let protect = |on| {
+        let mut permissions = fs::metadata(&backup).unwrap().permissions();
+        permissions.set_readonly(on);
+        fs::set_permissions(&backup, permissions).unwrap();
+    };
+    protect(true);
+    s.set_memo(&fixtures::key(1), "控えの後", at(28, 10)).unwrap();
+    let done = s.plan_restore(&backup, &staged).and_then(|_| s.restore(&staged, &dir.at("kept.db")));
+    protect(false);
+    done.unwrap();
+    assert_eq!(memo(&s).as_deref(), Some("控えの前"));
+}
+
+#[test]
 fn a_backup_of_an_older_version_is_brought_up_to_date() {
     let dir = Dir::new("old");
     let (old, staged) = (dir.at("old.db"), dir.at("staged"));

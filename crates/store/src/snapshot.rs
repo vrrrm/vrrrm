@@ -6,7 +6,7 @@ use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde::Serialize;
 use std::ffi::OsString;
-use std::io::{ErrorKind, Read};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::{fs, thread, time::Duration};
 
@@ -40,7 +40,7 @@ impl Store {
     /// まるごとの写しを、まだない `path` に作る。書きかけの WAL の分も入る
     pub fn save_copy(&self, path: &Path) -> Result<DataSummary, StoreError> {
         if path.exists() {
-            return Err(std::io::Error::from(ErrorKind::AlreadyExists).into());
+            return Err(io::Error::from(ErrorKind::AlreadyExists).into());
         }
         let made = self.write_copy(path);
         if made.is_err() {
@@ -80,12 +80,12 @@ impl Store {
         }
         // フォルダごと写した控えでは、最後のほうが -wal に残っている
         for suffix in ["", "-wal"] {
-            match fs::copy(beside(source, suffix), beside(staged, suffix)) {
-                Err(e) if e.kind() == ErrorKind::NotFound && !suffix.is_empty() => {}
-                copied => {
-                    copied?;
-                }
-            }
+            let mut from = match fs::File::open(beside(source, suffix)) {
+                Err(e) if e.kind() == ErrorKind::NotFound && !suffix.is_empty() => continue,
+                from => from?,
+            };
+            // fs::copy は「読み取り専用」も写すので、写しに書けなくなる
+            io::copy(&mut from, &mut fs::File::create(beside(staged, suffix))?)?;
         }
         {
             let conn = Connection::open(staged)?;
@@ -119,7 +119,10 @@ impl Store {
         }
         self.save_copy(kept)?;
         if let Err(e) = self.carry_over(staged).and_then(|()| self.replace_with(staged)) {
-            let _ = fs::remove_file(kept);
+            // いまのデータが無事なときだけ、要らなくなった写しを消す
+            if check(&self.conn).is_ok() {
+                let _ = fs::remove_file(kept);
+            }
             return Err(e);
         }
         // 入れ替えは済んだ。消せなくても、次に用意するときに消す

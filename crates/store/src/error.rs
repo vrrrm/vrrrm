@@ -4,7 +4,7 @@ pub enum StoreError {
     Sqlite(#[from] rusqlite::Error),
     #[error("応答を解析できません: {0}")]
     Parse(#[from] parse::ParseError),
-    #[error("原本を読み書きできません: {0}")]
+    #[error("ファイルを読み書きできません: {0}")]
     Io(#[from] std::io::Error),
     #[error("原本の JSON が壊れています: {0}")]
     Json(#[from] serde_json::Error),
