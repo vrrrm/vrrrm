@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { AlertErrors, Deadline, useAlerts } from "../alerts";
 import { api, type OddsHistory, type OddsView, type RaceDetail, type Weather } from "../api";
-import { Car, ErrorText, FetchButton, PlayerLink } from "../components";
+import { Car, ErrorText, FetchButton, PlayerLink, SortHead, type SortProps, Star } from "../components";
 import {
   betName,
   comboLabel,
@@ -20,6 +20,8 @@ import LapChart from "../LapChart";
 import Memo from "../Memo";
 import OddsChart, { comboKey } from "../OddsChart";
 import EntryForms from "./EntryForms";
+import { sortEntries } from "./entryOrder";
+import { SortedTitle } from "./SortedTitle";
 import VersusTable from "./VersusTable";
 
 /** 推移に出す買い目の、初めの数と、選べる数 */
@@ -64,7 +66,8 @@ async function loadOdds({ place, date, raceNo }: Props, detail: RaceDetail, tab:
   }
 }
 
-export default function RacePane({ tab, onTab, onTitles, ...race }: Props & BetProps & TitleProps) {
+/** `sort` は、選んだ賭式と同じく、レースを移っても残す */
+export default function RacePane({ tab, onTab, onTitles, sort, onSort, ...race }: Props & BetProps & TitleProps & SortProps) {
   const { revision, imports } = useShared();
   const wanted = `${race.place}/${race.date}/${race.raceNo}`;
   // 移った先が読めるまでは、前のレースを出しておく。推移のグラフは、後から出ると下がずれるので、一緒に読む
@@ -94,7 +97,7 @@ export default function RacePane({ tab, onTab, onTitles, ...race }: Props & BetP
   if (data === null) return <p>このレースのデータはありません。</p>;
   return (
     <div className="race" ref={box}>
-      <Race key={id} {...data.race} detail={data.detail} {...data.shown} onTab={onTab} />
+      <Race key={id} {...data.race} detail={data.detail} {...data.shown} onTab={onTab} sort={sort} onSort={onSort} />
     </div>
   );
 }
@@ -136,11 +139,11 @@ export function toTitle(bar: HTMLElement | null, title: string) {
   target.focus({ preventScroll: true });
 }
 
-interface RaceProps extends Props, Shown, Pick<BetProps, "onTab"> {
+interface RaceProps extends Props, Shown, SortProps, Pick<BetProps, "onTab"> {
   detail: RaceDetail;
 }
 
-function Race({ place, date, raceNo, detail: r, odds, bet, history, historyError, onTab }: RaceProps) {
+function Race({ place, date, raceNo, detail: r, odds, bet, history, historyError, onTab, ...sort }: RaceProps) {
   const key = `${place}/${date}/${raceNo}`;
   /** 賭式ごとに、推移に出すと選んだ買い目。なければ人気の上位 */
   const [picked, setPicked] = useState<Record<string, string[]>>({});
@@ -157,6 +160,7 @@ function Race({ place, date, raceNo, detail: r, odds, bet, history, historyError
   const shown = few
     ? (odds?.odds ?? []).map((o) => comboKey(o.cars))
     : (picked[bet] ?? ranking.slice(0, SHOWN));
+  const entries = sortEntries(r.entries, sort.sort);
   const jobs = ["info", "program", "result", "odds"].map((kind) => `${kind}/${key}`);
   return (
     <>
@@ -209,9 +213,12 @@ function Race({ place, date, raceNo, detail: r, odds, bet, history, historyError
       </div>
       <ErrorText>{historyError}</ErrorText>
       {history && <OddsChart key={bet} bet={bet} history={history} shown={shown} top={ranking[0]} />}
-      <h4>出走表</h4>
-      {r.entries.length > 0 ? <Entries rows={r.entries} /> : <p className="muted">出走表はまだありません。</p>}
-      <EntryForms entries={r.entries} />
+      <SortedTitle {...sort} note={entries.length > 0 && "見出しを押すと、並べ替えます"}>
+        出走表
+      </SortedTitle>
+      {entries.length > 0 ? <Entries rows={entries} {...sort} /> : <p className="muted">出走表はまだありません。</p>}
+      <PlayerMemos entries={r.entries} />
+      <EntryForms entries={entries} {...sort} />
       <VersusTable entries={r.entries} versus={r.versus} />
       <Memo memo={r.memo ?? ""} onSave={(text) => api.setMemo(place, date, raceNo, text)} />
     </>
@@ -318,22 +325,38 @@ function Results({ rows, voided }: { rows: RaceDetail["results"]; voided: boolea
   );
 }
 
-function Entries({ rows }: { rows: RaceDetail["entries"] }) {
+function Entries({ rows, ...sort }: SortProps & { rows: RaceDetail["entries"] }) {
   const days = [...new Set(rows.flatMap((e) => e.meeting.map((run) => run.date)))].sort();
   return (
     <table className="entries">
       <thead>
         <tr>
-          <th>車</th>
+          <SortHead {...sort} id="車番">
+            車
+          </SortHead>
           <th>選手</th>
-          <th className="num">年齢</th>
-          <th>ランク</th>
-          <th className="num">ハンデ</th>
-          <th className="num">級</th>
+          <SortHead {...sort} id="年齢" className="num">
+            年齢
+          </SortHead>
+          <SortHead {...sort} id="ランク">
+            ランク
+          </SortHead>
+          <SortHead {...sort} id="ハンデ" className="num">
+            ハンデ
+          </SortHead>
+          <SortHead {...sort} id="級" className="num">
+            級
+          </SortHead>
           <th>車名</th>
-          <th className="num">期</th>
-          <th>所属</th>
-          <th className="num">試走</th>
+          <SortHead {...sort} id="期" className="num">
+            期
+          </SortHead>
+          <SortHead {...sort} id="所属">
+            所属
+          </SortHead>
+          <SortHead {...sort} id="試走" className="num">
+            試走
+          </SortHead>
           {days.length > 0 && (
             <th title="この開催の、このレースより前の着順。1日ごとに、古い日から並べています">
               今節 <small>{dayLabel(days[0]!)}から</small>
@@ -348,6 +371,7 @@ function Entries({ rows }: { rows: RaceDetail["entries"] }) {
               <Car no={e.carNo} />
             </td>
             <td>
+              <Star code={e.playerCode} name={e.playerName} favorite={e.favorite} />{" "}
               <PlayerLink code={e.playerCode} name={e.playerName} />
               {e.absent && " (欠車)"}
               {!!e.form?.otherRaces.length && (
@@ -379,6 +403,32 @@ function Entries({ rows }: { rows: RaceDetail["entries"] }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** 選手に付けたメモ。書き直すのは、選手の画面で */
+function PlayerMemos({ entries }: { entries: RaceDetail["entries"] }) {
+  const noted = entries.filter((e) => e.playerMemo !== null);
+  if (noted.length === 0) return null;
+  return (
+    <>
+      <h4>選手のメモ</h4>
+      <table className="player-notes">
+        <tbody>
+          {noted.map((e) => (
+            <tr key={e.carNo}>
+              <td>
+                <Car no={e.carNo} />
+              </td>
+              <td>
+                <PlayerLink code={e.playerCode} name={e.playerName} />
+              </td>
+              <td className="memo">{e.playerMemo}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 

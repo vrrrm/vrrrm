@@ -232,6 +232,10 @@ p {
   margin: 0;
 }
 
+.heading.sorted {
+  margin: 1.25rem 0 0.4rem;
+}
+
 * + .heading:has(h3) {
   margin-top: 1.25rem;
 }
@@ -357,6 +361,36 @@ button.link:hover {
   text-decoration: underline;
 }
 
+/* 表の見出し。印は余白に重ねて出し、押しても列の幅を変えない */
+button.sort {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+button.sort:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+[aria-sort] > button.sort {
+  color: var(--accent);
+}
+
+[aria-sort] > button.sort::after {
+  content: "▲";
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 0.1rem);
+  font-size: 0.5rem;
+  transform: translateY(-50%);
+}
+
+[aria-sort="descending"] > button.sort::after {
+  content: "▼";
+}
+
 input[type="search"],
 textarea {
   width: 100%;
@@ -471,6 +505,15 @@ button.star {
 
 button.star[aria-pressed="true"] {
   color: var(--accent);
+}
+
+/* 表の中では、行の高さを変えない */
+td button.star {
+  padding: 0 0.15rem;
+}
+
+td button.toggle {
+  padding-block: 0;
 }
 
 /* 表 */

@@ -48,6 +48,9 @@ pub struct EntryRow {
     pub form: Option<EntryForm>,
     /// この開催の、このレースより前の走。古い順
     pub meeting: Vec<MeetingRun>,
+    pub favorite: bool,
+    /// 選手に付けたメモ。レースのメモとは別のもの
+    pub player_memo: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -356,8 +359,12 @@ impl Store {
     fn entries(&self, race: &RaceKey) -> Result<Vec<EntryRow>, StoreError> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT e.car_no, e.player_code, p.name, e.age, e.rank, e.handicap_m, e.bike_class, e.bike_name,
-                    p.graduation, p.home_place_code, e.trial_ms, {ABSENT}, {RETRIAL}
-               FROM entries e JOIN players p USING (player_code) WHERE e.race_id = ?1 ORDER BY e.car_no"
+                    p.graduation, p.home_place_code, e.trial_ms, {ABSENT}, {RETRIAL},
+                    f.player_code IS NOT NULL, m.memo
+               FROM entries e JOIN players p USING (player_code)
+               LEFT JOIN user_favorites f USING (player_code)
+               LEFT JOIN user_player_memos m USING (player_code)
+              WHERE e.race_id = ?1 ORDER BY e.car_no"
         ))?;
         let rows = stmt.query_map([race.id()], |r| {
             Ok(EntryRow {
@@ -376,6 +383,8 @@ impl Store {
                 retrial: r.get(12)?,
                 form: None,
                 meeting: Vec::new(),
+                favorite: r.get(13)?,
+                player_memo: r.get(14)?,
             })
         })?;
         let mut entries: Vec<EntryRow> = rows.collect::<Result<_, _>>()?;

@@ -13,6 +13,7 @@ import {
   requestCount,
 } from "../format";
 import { useArrows, useQuery, useShared } from "../hooks";
+import type { Sort } from "../sort";
 import RaceLines from "../RaceLines";
 import { FirstSteps, useNothingYet } from "./FirstSteps";
 import Meeting from "./Meeting";
@@ -310,6 +311,9 @@ function DayButton({ day: d, current, onClick }: { day: DayRow; current: boolean
 function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) => void }) {
   const { revision } = useShared();
   const [bet, setBet] = useState("tns");
+  /** 出走表と近況の並べ方と、節のまとめの並べ方 */
+  const [sort, setSort] = useState<Sort | null>(null);
+  const [meetingSort, setMeetingSort] = useState<Sort | null>(null);
   /** 開いているレースの中の見出し */
   const [titles, setTitles] = useState<string[]>([]);
   const changeTitles = useCallback(
@@ -403,7 +407,7 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
           </nav>
         )}
       </div>
-      {race.meeting && <Meeting race={race} onSelect={onSelect} />}
+      {race.meeting && <Meeting race={race} onSelect={onSelect} sort={meetingSort} onSort={setMeetingSort} />}
       {!!data?.races.length && raceNo === undefined && !race.meeting && <RaceLines rows={data.races} onOpen={onSelect} />}
       {data && raceNo !== undefined && (
         <RacePane
@@ -413,6 +417,8 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
           tab={bet}
           onTab={setBet}
           onTitles={changeTitles}
+          sort={sort}
+          onSort={setSort}
         />
       )}
     </>

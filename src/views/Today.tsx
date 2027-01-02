@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { AlertErrors, Deadline, useAlerts } from "../alerts";
+import { AlertErrors, Deadline, findAlert, useAlerts } from "../alerts";
 import { api, type AlertRow, type ComingRow, type DayRow, type FavoriteRun, type LiveMeeting } from "../api";
 import { Car, ErrorText, FetchButton, PlayerLink } from "../components";
 import { dayLabel, finishLabel, meetingName, placeName, progressLabel, timeLabel } from "../format";
@@ -34,8 +34,9 @@ export default function Today() {
           <MeetingCard key={m.day.place} meeting={m} />
         ))}
       </div>
-      <ChosenRaces />
+      {/* ここで選ぶと、下の表の行が増える。上に置いて、続けて押せるようにする */}
       {data?.favorites && <Favorites runs={data.favorites} today={data.date} />}
+      <ChosenRaces />
       {data && data.tomorrow.length + data.next.length > 0 && <Coming tomorrow={data.tomorrow} next={data.next} />}
       {!!data?.recent.length && <Recent days={data.recent} />}
     </section>
@@ -98,9 +99,26 @@ function ChosenRaces() {
 
 function Favorites({ runs, today }: { runs: FavoriteRun[]; today: string }) {
   const { openRace } = useContext(LinksContext);
+  const { view, now, change } = useAlerts();
+  const chosen = (r: FavoriteRun) => view !== null && findAlert(view, r) !== undefined;
+  const open = runs.filter((r) => !r.absent && r.closeAt !== null && r.closeAt > now);
+  // 1つのレースに、お気に入りが何人も乗ることがある
+  const races = [...new Map(open.map((r) => [`${r.place}/${r.date}/${r.raceNo}`, r])).values()];
+  const all = races.every(chosen);
+  const set = (list: FavoriteRun[], on: boolean) =>
+    change(async () => {
+      for (const r of list) await (on ? api.addAlert : api.removeAlert)(r.place, r.date, r.raceNo);
+    });
   return (
     <>
-      <h3>お気に入りの選手が乗るレース</h3>
+      <div className="heading">
+        <h3>お気に入りの選手が乗るレース</h3>
+        {view && races.length > 1 && (
+          <button type="button" className="toggle" aria-pressed={all} onClick={() => set(races, !all)}>
+            {races.length} レースとも締切前に知らせる
+          </button>
+        )}
+      </div>
       {runs.length === 0 ? (
         <p className="muted">
           手元にある今日と明日の出走表には、いません。出走表は「データ収集」の「本日の開催」などで集められます。
@@ -118,6 +136,7 @@ function Favorites({ runs, today }: { runs: FavoriteRun[]; today: string }) {
               <th>選手</th>
               <th className="num">ハンデ</th>
               <th>着</th>
+              <th />
             </tr>
           </thead>
           <tbody>
@@ -144,6 +163,19 @@ function Favorites({ runs, today }: { runs: FavoriteRun[]; today: string }) {
                 </td>
                 <td className="num">{r.handicapM !== null && `${r.handicapM}m`}</td>
                 <td>{r.hasResult ? finishLabel(r) : r.absent && "欠車"}</td>
+                <td className="num">
+                  {view && open.includes(r) && (
+                    <button
+                      type="button"
+                      className="toggle"
+                      aria-pressed={chosen(r)}
+                      title={`締切 ${r.closeAt!.slice(11, 16)} の ${view.minutes} 分前に知らせます`}
+                      onClick={() => set([r], !chosen(r))}
+                    >
+                      締切前に知らせる
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

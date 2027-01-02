@@ -85,13 +85,16 @@ interface DeadlineProps extends RaceKey {
   checkedAt: string | null;
 }
 
+export const findAlert = (view: AlertView, { place, date, raceNo }: RaceKey) =>
+  view.races.find((r) => r.place === place && r.date === date && r.raceNo === raceNo);
+
 /** 締切までの残りと、知らせるかを選ぶボタン。締め切った後は、締め切ったことだけを出す */
 export function Deadline({ place, date, raceNo, closeAt, checkedAt }: DeadlineProps) {
   const { view, now, change } = useAlerts();
   if (!closeAt || !view || !now) return null;
   const close = closeAt.slice(11, 16);
   if (closeAt <= now) return <p className="muted">投票は {close} に締め切りました。</p>;
-  const alert = view.races.find((r) => r.place === place && r.date === date && r.raceNo === raceNo);
+  const alert = findAlert(view, { place, date, raceNo });
   const toggle = () =>
     change(() => (alert ? api.removeAlert(place, date, raceNo) : api.addAlert(place, date, raceNo)));
   return (

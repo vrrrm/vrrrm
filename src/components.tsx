@@ -1,6 +1,8 @@
 import { useContext, useState, type ReactNode } from "react";
+import { api } from "./api";
 import { personName, sendingTime } from "./format";
 import { LinksContext, useShared } from "./hooks";
+import { isDescending, nextSort, type Sort } from "./sort";
 
 export function ErrorText({ children }: { children?: ReactNode }) {
   return children ? <p role="alert">{children}</p> : null;
@@ -17,6 +19,64 @@ export function PlayerLink({ code, name }: { code: string; name: string }) {
     <button type="button" className="link" onClick={() => openPlayer(code)}>
       {personName(name)}
     </button>
+  );
+}
+
+interface StarProps {
+  code: string;
+  name: string;
+  favorite: boolean;
+}
+
+/** お気に入りに入れるか、外すボタン */
+export function Star({ code, name, favorite }: StarProps) {
+  const { touch } = useShared();
+  const [error, setError] = useState<string | null>(null);
+  const toggle = () =>
+    api.setFavorite(code, !favorite).then(
+      () => {
+        setError(null);
+        touch();
+      },
+      (e) => setError(String(e)),
+    );
+  return (
+    <>
+      <button
+        type="button"
+        className="star"
+        aria-pressed={favorite}
+        aria-label={`${personName(name)}をお気に入りに入れる`}
+        onClick={toggle}
+      >
+        {favorite ? "★" : "☆"}
+      </button>
+      <ErrorText>{error}</ErrorText>
+    </>
+  );
+}
+
+export interface SortProps {
+  /** `null` なら、元の順 */
+  sort: Sort | null;
+  onSort: (next: Sort | null) => void;
+}
+
+interface SortHeadProps extends SortProps, Omit<React.ComponentProps<"th">, "id"> {
+  /** この列の名前。`sort.key` に入る */
+  id: string;
+  high?: boolean | undefined;
+}
+
+/** 押すと、その列で並べ替える見出し */
+export function SortHead({ id, high, sort, onSort, children, ...th }: SortHeadProps) {
+  const order = sort?.key === id ? (isDescending(sort, high) ? "descending" : "ascending") : undefined;
+  return (
+    <th {...th} aria-sort={order}>
+      <button type="button" className="sort" onClick={() => onSort(nextSort(sort, id))}>
+        {children}
+      </button>
+    </th>
   );
 }
 

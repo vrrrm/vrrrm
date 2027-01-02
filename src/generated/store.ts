@@ -194,12 +194,20 @@ retrial: boolean, absent: boolean, form: EntryForm | null,
 /**
  * この開催の、このレースより前の走。古い順
  */
-meeting: Array<MeetingRun>, };
+meeting: Array<MeetingRun>, favorite: boolean, 
+/**
+ * 選手に付けたメモ。レースのメモとは別のもの
+ */
+playerMemo: string | null, };
 
 /**
  * お気に入りの選手の1走。出走表を集めてある分だけ
  */
-export type FavoriteRun = { place: number, date: string, raceNo: number, raceName: string | null, startTime: string | null, carNo: number, playerCode: string, playerName: string, handicapM: number | null, absent: boolean, hasResult: boolean, finishOrder: number | null, accidentName: string | null, 
+export type FavoriteRun = { place: number, date: string, raceNo: number, raceName: string | null, startTime: string | null, 
+/**
+ * 投票締切の日時。締切前に知らせられるかが分かる
+ */
+closeAt: string | null, carNo: number, playerCode: string, playerName: string, handicapM: number | null, absent: boolean, hasResult: boolean, finishOrder: number | null, accidentName: string | null, 
 /**
  * レースが不成立か。中止を含む
  */
@@ -286,7 +294,7 @@ export type MeetingRider = { code: string, name: string, homePlace: number | nul
 /**
  * この節の出走表にある、最後のランク
  */
-rank: string | null, 
+rank: string | null, favorite: boolean, 
 /**
  * 古い順。集めた結果と、ほかの出走表に付いていた過去成績から
  */

@@ -4,10 +4,9 @@ import {
   type HistoryRow,
   type PlayerDetail,
   type PlayerRef,
-  type PlayerRow,
   type StatGroup,
 } from "../api";
-import { Car, Choice, CollectButton, ErrorText, FetchButton } from "../components";
+import { Car, Choice, CollectButton, ErrorText, FetchButton, Star } from "../components";
 import {
   dayLabel,
   finishLabel,
@@ -120,7 +119,7 @@ export default function Players({ player, onSelect }: Props) {
                 {p.retired && " 引退"}
               </span>
             </button>
-            <Star player={p} />
+            <Star {...p} />
           </div>
         ))}
       </aside>
@@ -148,26 +147,6 @@ export default function Players({ player, onSelect }: Props) {
         )}
       </div>
     </section>
-  );
-}
-
-function Star({ player: p }: { player: PlayerRow }) {
-  const { touch } = useShared();
-  const [error, setError] = useState<string | null>(null);
-  const toggle = () => api.setFavorite(p.code, !p.favorite).then(touch, (e) => setError(String(e)));
-  return (
-    <>
-      <button
-        type="button"
-        className="star"
-        aria-pressed={p.favorite}
-        aria-label={`${personName(p.name)}をお気に入りに入れる`}
-        onClick={toggle}
-      >
-        {p.favorite ? "★" : "☆"}
-      </button>
-      <ErrorText>{error}</ErrorText>
-    </>
   );
 }
 
@@ -209,7 +188,7 @@ function PlayerPane({ code, chart, onChart, onCompare }: PaneProps) {
         <h2>
           {personName(p.name)} <small>{facts.filter(Boolean).join(" / ")}</small>
         </h2>
-        <Star player={p} />
+        <Star {...p} />
         <button type="button" onClick={onCompare}>
           ほかの選手と比べる
         </button>

@@ -38,6 +38,7 @@ pub struct MeetingRider {
     pub home_place: Option<i64>,
     /// この節の出走表にある、最後のランク
     pub rank: Option<String>,
+    pub favorite: bool,
     /// 古い順。集めた結果と、ほかの出走表に付いていた過去成績から
     pub runs: Vec<MeetingRun>,
 }
@@ -87,8 +88,9 @@ impl Store {
         let mut riders: BTreeMap<String, MeetingRider> = BTreeMap::new();
         let mut stmt = self.conn.prepare_cached(
             "SELECT player_code, COALESCE(p.name, player_code), p.home_place_code,
-                    r.race_id, r.finish_order, r.accident_name, r.voided
+                    r.race_id, r.finish_order, r.accident_name, r.voided, f.player_code IS NOT NULL
                FROM player_runs r LEFT JOIN players p USING (player_code)
+               LEFT JOIN user_favorites f USING (player_code)
               WHERE r.race_id >= ?1 AND r.race_id < ?2 AND r.race_id / 100 % 10 = ?3
               ORDER BY r.race_id",
         )?;
@@ -114,6 +116,7 @@ impl Store {
                     name: r.get(1)?,
                     home_place: r.get(2)?,
                     rank: None,
+                    favorite: r.get(7)?,
                     runs: Vec::new(),
                 }),
             };

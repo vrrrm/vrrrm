@@ -1,6 +1,7 @@
 use super::line::RaceLine;
 use super::race::ABSENT;
 use super::times::{NextRace, moment, next_race};
+use crate::clock::stamp;
 use crate::policy::{self, DEFAULT_WATCH, PARTIAL_RESULT, WATCH_CHOICES};
 use crate::{Store, StoreError};
 use jiff::{
@@ -11,7 +12,7 @@ use parse::{BetType, ComingMeeting, RaceKey, Resource};
 use rusqlite::{OptionalExtension, Row, named_params};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 const GAP_DAYS: &str = "gap_days";
 /// `GAP_DAYS` が、見つかったすべてのとき
@@ -118,6 +119,8 @@ pub struct FavoriteRun {
     pub race_no: i64,
     pub race_name: Option<String>,
     pub start_time: Option<String>,
+    /// 投票締切の日時。締切前に知らせられるかが分かる
+    pub close_at: Option<String>,
     pub car_no: i64,
     pub player_code: String,
     pub player_name: String,
@@ -482,14 +485,10 @@ impl Store {
             ))?
             .query_map([&date], day_row)?
             .collect::<Result<Vec<_>, _>>()?;
-        let mut favorites = self.favorite_runs(today)?;
+        let favorites = self.favorite_runs(today, hold.as_ref())?;
         let mut meetings = Vec::new();
         for day in days {
             let times = self.race_times(day.place, today, hold.as_ref())?;
-            for run in favorites.iter_mut().flatten().filter(|f| f.place == day.place && f.date == date) {
-                run.start_time =
-                    times.iter().find(|t| t.race_no == run.race_no).and_then(|t| t.start.clone());
-            }
             let next = next_race(&times, today, now);
             let last = times.iter().find(|t| Some(t.race_no) == day.final_race_no);
             let live = live.iter().find(|l| l.place_code == day.place).cloned();
@@ -528,7 +527,11 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    fn favorite_runs(&self, today: Date) -> Result<Option<Vec<FavoriteRun>>, StoreError> {
+    fn favorite_runs(
+        &self,
+        today: Date,
+        hold: Option<&(String, Value)>,
+    ) -> Result<Option<Vec<FavoriteRun>>, StoreError> {
         if self.favorites()?.is_empty() {
             return Ok(None);
         }
@@ -549,6 +552,7 @@ impl Store {
                 race_no: r.get(2)?,
                 race_name: r.get(3)?,
                 start_time: r.get(4)?,
+                close_at: None,
                 car_no: r.get(5)?,
                 player_code: r.get(6)?,
                 player_name: r.get(7)?,
@@ -560,6 +564,20 @@ impl Store {
                 voided: r.get(13)?,
             })
         })?;
-        Ok(Some(rows.collect::<Result<_, _>>()?))
+        let mut runs: Vec<FavoriteRun> = rows.collect::<Result<_, _>>()?;
+        for date in [today, today.saturating_add(1.day())] {
+            let day = date.to_string();
+            let places: BTreeSet<i64> = runs.iter().filter(|r| r.date == day).map(|r| r.place).collect();
+            for place in places {
+                // 時刻は、締切前の知らせと同じものを見る
+                let times = self.race_times(place, date, hold.filter(|_| date == today))?;
+                for run in runs.iter_mut().filter(|r| r.place == place && r.date == day) {
+                    let time = times.iter().find(|t| t.race_no == run.race_no);
+                    run.start_time = time.and_then(|t| t.start.clone());
+                    run.close_at = moment(date, time.and_then(|t| t.close.as_deref())).map(stamp);
+                }
+            }
+        }
+        Ok(Some(runs))
     }
 }
