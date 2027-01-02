@@ -349,8 +349,64 @@ fn favorites_riding_today_or_tomorrow_are_listed() {
     let result = s.race(&key(3, 26, 1)).unwrap().unwrap().results;
     let order = result.iter().find(|r| r.player_code == first).unwrap().finish_order;
     assert_eq!((run.finish_order, run.start_time.as_deref()), (order, Some("10:56")));
-    assert_eq!(runs(25).len(), 4, "明日の分");
+    // 締切は、知らせに足せるものだけに入る
+    let close = |d| runs(d).iter().map(|r| r.close_at.clone()).collect::<Vec<_>>();
+    let known = Some("2026-12-26T10:54:00".to_owned());
+    assert_eq!(close(26), [known.clone(), known, None, None]);
+    assert_eq!(close(25), close(26), "明日の分");
     assert_eq!((runs(24), runs(27)), (vec![], vec![]));
+}
+
+#[test]
+fn a_favorite_shows_the_same_deadline_as_the_alert() {
+    let mut s = on_the_day();
+    let two = key(3, 26, 2);
+    s.ingest(&Resource::Program(two), &fixtures::program(&two), day(25).at(20, 0, 0, 0)).unwrap();
+    let rider = s.race(&two).unwrap().unwrap().entries[0].player_code.clone();
+    s.set_favorite(&rider, true, later()).unwrap();
+    assert!(s.add_alert(&two, day(26).at(9, 0, 0, 0)).unwrap());
+    // 後から確かめた「本日の開催」で、2R が3分遅くなっていた
+    s.ingest(&Resource::HoldToday, &hold(2, "11:28", "11:26"), day(26).at(11, 0, 0, 0)).unwrap();
+    let now = day(26).at(11, 1, 0, 0);
+    let runs = s.today(now).unwrap().favorites.unwrap();
+    let run = runs.iter().find(|r| r.race_no == 2).unwrap();
+    assert_eq!(
+        (run.start_time.as_deref(), run.close_at.as_deref()),
+        (Some("11:28"), Some("2026-12-26T11:26:00"))
+    );
+    assert_eq!(run.close_at, s.alerts(now).unwrap()[0].close_at);
+    // 前の日に見るときは、その日の応答にある時刻は使わない
+    let before = s.today(morning(25)).unwrap().favorites.unwrap();
+    assert!(
+        before.iter().all(|r| r.date == "2026-12-26" && r.close_at.as_deref() != Some("2026-12-26T11:26:00"))
+    );
+}
+
+#[test]
+fn favorites_and_player_memos_are_shown_with_the_race_and_the_meeting() {
+    let s = store();
+    let marks = |s: &Store| {
+        let entries = s.race(&key(3, 26, 1)).unwrap().unwrap().entries;
+        let marks = entries.into_iter().filter(|e| e.favorite || e.player_memo.is_some());
+        marks.map(|e| (e.player_code, e.favorite, e.player_memo)).collect::<Vec<_>>()
+    };
+    let in_meeting = |s: &Store| {
+        let riders = s.meeting(3, day(26), later()).unwrap().unwrap().riders;
+        riders.into_iter().filter(|r| r.favorite).map(|r| r.code).collect::<Vec<_>>()
+    };
+    assert_eq!((marks(&s), in_meeting(&s)), (vec![], vec![]));
+    s.set_favorite("0002", true, later()).unwrap();
+    s.set_player_memo("0002", "内が得意", later()).unwrap();
+    s.set_player_memo("0005", "1行目\n2行目", later()).unwrap();
+    s.set_memo(&key(3, 26, 1), "レースのメモ", later()).unwrap();
+    let both = [
+        ("0002".to_owned(), true, Some("内が得意".to_owned())),
+        ("0005".to_owned(), false, Some("1行目\n2行目".to_owned())),
+    ];
+    assert_eq!((marks(&s), in_meeting(&s)), (both.to_vec(), vec!["0002".to_owned()]));
+    s.set_favorite("0002", false, later()).unwrap();
+    s.set_player_memo("0005", " ", later()).unwrap();
+    assert_eq!(marks(&s), [("0002".to_owned(), false, Some("内が得意".to_owned()))]);
 }
 
 #[test]

@@ -23,6 +23,8 @@ let app: App;
 let day: string;
 
 const name = (raw: string) => raw.replace(/\s+/g, " ");
+/** 名前の前にある、お気に入りのボタンを除く */
+const unstarred = (cell: string) => name(cell).replace(/^[☆★] /, "");
 const PLACES = new Map([[2, "川口"], [3, "伊勢崎"], [4, "浜松"], [5, "飯塚"], [6, "山陽"]]);
 const openRace = async (raceNo: number, label?: string) => {
   await openDay(app, day, label);
@@ -156,6 +158,38 @@ test("お気に入りの選手が乗るレースと、これからの開催が�
   assert.equal(coming.length, tomorrow.length + next.length);
 });
 
+test("お気に入りの選手が乗るレースは、1つずつでも、まとめてでも、締切前に知らせられる", async () => {
+  await app.click("button.tab", "本日の開催");
+  await app.until("table.favorites tbody tr");
+  const invoke = (command: string) => app.js(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)})`);
+  const chosen = async () => (await invoke("alerts")).races.map((r: any) => r.raceNo);
+  const before: number[] = await chosen();
+  // 今は 10:22。1R は 10:27 に締め切る
+  const rides = (await invoke("today")).favorites.filter((r: any) => !r.absent);
+  const races: number[] = [...new Set<number>(rides.map((r: any) => r.raceNo))];
+  assert.ok(races.length > 1, "お気に入りの選手が、1つのレースにしか乗らない");
+  assert.equal(await app.count("table.favorites button.toggle"), rides.length);
+
+  const button = `table.favorites button.toggle[aria-pressed="false"]`;
+  const top = () => app.js(`document.querySelector("table.favorites").getBoundingClientRect().top`);
+  const [seen, free] = [await top(), await app.count(button)];
+  const [first] = races.filter((no) => !before.includes(no));
+  await app.click(button);
+  await app.until("table.alerts td", "5 分前に知らせます");
+  assert.deepEqual(await chosen(), [...before, first].sort((a, b) => a! - b!));
+  assert.equal(await app.count(button), free - rides.filter((r: any) => r.raceNo === first).length);
+  assert.equal(await top(), seen, "続けて押せるように、表は動かない");
+
+  const all = "レースとも締切前に知らせる";
+  await app.click("button.toggle[aria-pressed='false']", `${races.length} ${all}`);
+  await app.until("button.toggle[aria-pressed='true']", all);
+  assert.deepEqual(await chosen(), [...new Set([...before, ...races])].sort((a, b) => a - b));
+  assert.equal(await app.count(button), 0);
+  await app.click("button.toggle", all);
+  await app.until("button.toggle[aria-pressed='false']", all);
+  assert.deepEqual(await chosen(), before.filter((no) => !races.includes(no)), "まとめて外せる");
+});
+
 test("集めてある最近の開催が、本日の開催の下に新しい順に並ぶ", async () => {
   const collected = new Map<string, Set<string>>();
   for (const [resource] of [...readAll(demo.db, "program/%"), ...readAll(demo.db, "result/%")]) {
@@ -279,7 +313,7 @@ test("結果と出走表は、保存した応答と同じ", async () => {
   );
   const { playerList } = readRaw(demo.db, `program/3/${day}/12`);
   assert.deepEqual(
-    (await app.cells("table.entries")).map((r) => r.slice(0, 5)),
+    (await app.cells("table.entries")).map(([car, rider, ...r]) => [car, unstarred(rider!), ...r.slice(0, 3)]),
     playerList.map((p: any) => [`${p.carNo}`, name(p.playerName), `${p.age}`, p.rank, `${p.handicap}m`]),
   );
   // 走り終えたレースには、発走時の天候だけを出す。場の天候は、その後に変わっている
@@ -324,7 +358,7 @@ test("節のまとめは、保存した応答から集めた着順と同じ", as
   );
   const names = new Map(readRaw(demo.db, "players").flatMap((g: any) => g.playerList).map((p: any) => [name(p.playerName), p.playerCode]));
   const rows = await app.cells("table.meeting");
-  const shown = rows.map((row, i) => [names.get(name(codes[i]!)), ...row.slice(3).map((cell) => cell.replace(/\s+/g, " "))]);
+  const shown = rows.map((row, i) => [names.get(unstarred(codes[i]!)), ...row.slice(3).map((cell) => cell.replace(/\s+/g, " "))]);
   const expected = [...names.values()]
     .map((code: any) => {
       const runs = [...runsOf(code)].filter(([, r]) => r.place === 3 && dates.includes(r.date));
@@ -377,6 +411,70 @@ test("近況は、出走表の応答と同じ", async () => {
   });
   assert.deepEqual((await app.cells("table.form")).map((r) => r.slice(2)), expected.map((e: any) => e.form));
   assert.deepEqual((await app.cells("table.career")).map((r) => r.slice(2)), expected.map((e: any) => e.career));
+});
+
+test("出走表と近況と成績は、どの見出しを押しても同じ順に並び、レースを移っても残る", async () => {
+  const cars = async (table: string) => (await app.cells(`table.${table}`)).map(([car]) => Number(car));
+  const riders = (no: number) => {
+    const body = readRaw(demo.db, `program/3/${day}/${no}`);
+    return body.playerList.map((p: any) => ({
+      car: p.carNo as number,
+      handicap: p.handicap as number,
+      rank: "SAB".indexOf(p.rank[0]) * 1000 + Number(p.rank.slice(2)),
+      st: Number(body.latest90List[p.playerCode].stAve),
+      wins: body.winList[p.playerCode].totalWinCount as number,
+    }));
+  };
+  const by = (no: number, value: (r: ReturnType<typeof riders>[number]) => number) =>
+    riders(no).sort((a: any, b: any) => value(a) - value(b) || a.car - b.car).map((r: any) => r.car);
+  const check = async (expected: number[], label: string) => {
+    for (const table of ["entries", "form", "career"]) assert.deepEqual(await cars(table), expected, `${label}: ${table}`);
+  };
+  await openRace(12);
+  await app.until("table.entries");
+  await check([1, 2, 3, 4, 5, 6, 7, 8], "初め");
+
+  await app.click("table.form button.sort", "平均ST");
+  await check(by(12, (r) => r.st), "平均ST");
+  await app.click("table.entries button.sort", "ランク");
+  await check(by(12, (r) => r.rank), "ランク");
+  await app.click("table.entries button.sort", "ランク");
+  await check(by(12, (r) => -r.rank), "ランクの逆");
+  assert.equal(await app.count("table.entries th[aria-sort='descending']", "ランク"), 1);
+  await app.until(".heading.sorted", "ランクの逆順");
+  // 今年の優勝と、通算の優勝は別の列
+  await app.js(`${visible("table.career button.sort")}.filter((e) => e.textContent === "優勝")[1].click()`);
+  await app.until(".heading.sorted", "通算の優勝の順");
+  await check(by(12, (r) => -r.wins), "通算の優勝");
+  assert.equal(await app.count("th[aria-sort]"), 1);
+
+  await app.press("ArrowLeft");
+  await app.until("h3", "11R ");
+  await check(by(11, (r) => -r.wins), "前のレース");
+  await app.click(".heading.sorted button", "車番順に戻す");
+  await check([1, 2, 3, 4, 5, 6, 7, 8], "戻した後");
+  assert.equal(await app.count("th[aria-sort]"), 0);
+});
+
+test("節のまとめは、ランクで並べ替えられ、レースを見て戻っても残る", async () => {
+  const ranks = async () => (await app.cells("table.meeting")).map((r) => r[1]!);
+  await openDay(app, day);
+  await app.click("button.toggle", "節のまとめ");
+  await app.until("table.meeting tbody tr");
+  const before = await app.cells("table.meeting");
+  await app.click("table.meeting button.sort", "ランク");
+  const value = (rank: string) => "SAB".indexOf(rank[0]!) * 1000 + Number(rank.slice(2));
+  const sorted = before.map((r) => r[1]!).sort((a, b) => value(a) - value(b));
+  assert.deepEqual(await ranks(), sorted);
+  await app.js(`document.querySelector("table.meeting tbody tr").cells[5].querySelector("button").click()`);
+  await app.until("table.entries");
+  await app.click(".turns button", "戻る");
+  await app.until("table.meeting tbody tr");
+  assert.deepEqual(await ranks(), sorted);
+  await app.click("table.meeting button.sort", "ランク");
+  await app.click("table.meeting button.sort", "ランク");
+  assert.deepEqual(await app.cells("table.meeting"), before, "3回目で、元の順に戻る");
+  await openRace(12);
 });
 
 test("対戦成績は、保存した応答から数えた回数と同じ", async () => {
@@ -495,7 +593,7 @@ const visible = (selector: string) => `[...document.querySelectorAll(${JSON.stri
 test("レースの中の見出しへ、どれでもすぐに移れる", async () => {
   await openRace(12);
   const titles: string[] = await app.js(`${visible(".race h4, .race figcaption")}.map((e) => e.textContent)`);
-  for (const title of ["結果", "周回ごとの順位", "払戻金", "オッズ", "近況", "メモ"]) assert.ok(titles.includes(title), title);
+  for (const title of ["結果", "周回ごとの順位", "払戻金", "オッズ", "選手のメモ", "近況", "メモ"]) assert.ok(titles.includes(title), title);
   assert.deepEqual(await app.js(`${visible(".titles button")}.map((e) => e.textContent)`), titles);
   /** 見出しの、固定した並びの下端からの距離と、画面の下端までの距離 */
   const place = (title: string): Promise<[number, number, number]> =>
@@ -506,7 +604,8 @@ test("レースの中の見出しへ、どれでもすぐに移れる", async ()
       return [title.top - Math.max(${visible(".bar")}[0].getBoundingClientRect().bottom, box.top), box.bottom - title.bottom, end];
     })()`);
   const check = async (title: string) => {
-    await app.click(".titles button", title);
+    // 「メモ」は「選手のメモ」にも含まれるので、同じ名前のものを押す
+    await app.js(`${visible(".titles button")}.find((e) => e.textContent === ${JSON.stringify(title)}).click()`);
     const [above, below, end] = await place(title);
     assert.ok(above >= 0 && below >= 0, `${title} が見えない: ${above}, ${below}`);
     assert.ok(Math.abs(above - 8) <= 1 || end <= 1, `${title} が、並びのすぐ下にない: ${above}`);
@@ -612,6 +711,40 @@ test("戻っても、書きかけのメモは残る。案内を開いている�
   await app.press("ArrowLeft", { alt: true });
   await app.click("dialog[open] button", "閉じる");
   await app.until("h3", "2R ");
+});
+
+test("メモは、打った分だけすぐに保存される。画面を読み直すキーとメニューは効かない", async () => {
+  await openRace(2);
+  const saved = () =>
+    app.js(`window.__TAURI_INTERNALS__.invoke("race", { place: 3, date: "${day}", raceNo: 2 }).then((r) => r.memo)`);
+  // 手が止まるのを待つ前に、もう保存されている
+  await app.js(`{
+    const e = ${visible("textarea")}[0];
+    for (const text of ["途", "途中", "途中まで"]) {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(e, text);
+      e.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }`);
+  const end = Date.now() + 600;
+  while ((await saved()) !== "途中まで" && Date.now() < end) await sleep(20);
+  assert.equal(await saved(), "途中まで");
+  assert.equal(await app.count("p", "入力中"), 1, "手が止まるのを待ってからでは遅い");
+
+  // 止めなかったものは、ここまで届く
+  await app.js(`{
+    window.stopped = {};
+    for (const type of ["keydown", "contextmenu"]) {
+      window.addEventListener(type, (e) => (window.stopped[e.key ?? e.target.tagName] = e.defaultPrevented));
+    }
+  }`);
+  const send = (selector: string, event: string) => app.js(`${visible(selector)}[0].dispatchEvent(${event})`);
+  for (const key of ["F5", "r", "f"]) await send("textarea", `new KeyboardEvent("keydown", { key: "${key}", ctrlKey: true, bubbles: true, cancelable: true })`);
+  for (const at of ["textarea", ".content h3"]) await send(at, `new MouseEvent("contextmenu", { bubbles: true, cancelable: true })`);
+  assert.deepEqual(await app.js("window.stopped"), { F5: true, r: true, f: false, TEXTAREA: false, H3: true });
+
+  await app.fill("textarea", "");
+  await app.until("p", "入力すると自動で保存します");
+  assert.equal(await saved(), null);
 });
 
 test("文字の大きさは、キーでも設定でも変わる", async () => {
@@ -846,6 +979,36 @@ test("メモの言葉で探して、そのレースと選手を開ける", async
   await app.fill("input[aria-label='メモを探す']", "はんで 斑");
   await app.click("table.player-memos button.link");
   assert.match(await app.value(".content textarea"), /^ハンデが重くても/);
+});
+
+test("お気に入りと選手のメモが、その選手のレースに出る", async () => {
+  await openRace(12);
+  const { raceResult } = readRaw(demo.db, `result/3/${day}/12`);
+  const top3 = raceResult.slice(0, 3).map((r: any) => r.carNo).sort();
+  const starred = async () =>
+    (await app.cells("table.entries")).filter((r) => r[1]!.startsWith("★")).map((r) => Number(r[0]));
+  assert.deepEqual(await starred(), top3);
+  const [winner] = raceResult;
+  assert.deepEqual(await app.cells("table.player-notes"), [
+    [`${winner.carNo}`, name(winner.playerName), "ハンデが重くても、後半に伸びてくる。\n斑の日はまだ見ていない。"],
+  ]);
+
+  // 出走表で付けると、節のまとめにも付く
+  const other = raceResult[5];
+  const star = (pressed: boolean) => `button.star[aria-pressed="${pressed}"][aria-label^="${name(other.playerName)}を"]`;
+  await app.click(`table.entries ${star(false)}`);
+  await app.until(`table.entries ${star(true)}`);
+  assert.deepEqual(await starred(), [...top3, other.carNo].sort());
+  await app.click("button.toggle", "節のまとめ");
+  await app.until("table.meeting tbody tr");
+  assert.equal(await app.count("table.meeting button.star[aria-pressed='true']"), 4);
+  await app.click(`table.meeting ${star(true)}`);
+  await app.until(`table.meeting ${star(false)}`);
+  await openRace(12);
+  assert.deepEqual(await starred(), top3);
+
+  await openRace(11);
+  assert.equal(await app.count("table.player-notes"), readRaw(demo.db, `program/3/${day}/11`).playerList.some((p: any) => p.playerCode === winner.playerCode) ? 1 : 0);
 });
 
 test("結果から選手を開き、お気に入りで絞れる", async () => {
