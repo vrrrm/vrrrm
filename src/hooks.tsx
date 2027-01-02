@@ -161,7 +161,7 @@ export function useTrail() {
 
   const move = useCallback((next: Trail, back: boolean) => {
     if (next === latest.current) return;
-    // 書きかけのメモは、欄を離れると保存される
+    // 書きかけのメモは、欄を離れると、ほかの画面にも伝わる
     if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
     tops.current.set(viewOf(latest.current), scroller()?.scrollTop ?? 0);
     returned.current = back;
