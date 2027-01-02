@@ -145,7 +145,7 @@ fn a_version_1_database_is_upgraded_in_place() {
         c.execute("INSERT INTO user_favorites VALUES ('0001', '2026-12-01T00:00:00')", []).unwrap();
     }
     let s = db.open();
-    assert_eq!(s.overview().unwrap().schema_version, 4);
+    assert_eq!(s.overview().unwrap().schema_version, 5);
     assert_eq!(s.favorites().unwrap(), ["0001"]);
     let task = s.next_task(false).unwrap().unwrap();
     assert_eq!((task.job, task.force), (Job::Today, false));

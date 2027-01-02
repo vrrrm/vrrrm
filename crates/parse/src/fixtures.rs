@@ -144,6 +144,11 @@ pub fn add_accident(result: &mut Value, index: usize) {
     row["raceTime"] = Value::Null;
 }
 
+/// `car` 号車が競走戒告を受けたことにする。受けた選手がいなければ、`warningPlayerList` は空
+pub fn add_warning(result: &mut Value, car: usize) {
+    result["warningPlayerList"] = json!([{"carNo": car, "playerName": NAMES[car - 1]}]);
+}
+
 /// 上位3台だけの、タイムのない途中の結果にする。2026-12-31 の実際の応答で見た形
 pub fn make_partial(result: &mut Value) {
     let rows = result["raceResult"].as_array_mut().expect("結果の一覧");

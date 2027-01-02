@@ -100,6 +100,9 @@ fn rebuild_gives_the_same_tables_and_keeps_user_data() {
     let mut store = db.open();
     ingest_race(&mut store, fixtures::key(1), later());
     ingest_race(&mut store, fixtures::key(2), later());
+    let mut result = fixtures::result(&fixtures::key(2));
+    fixtures::add_warning(&mut result, 7);
+    store.ingest(&Resource::Result(fixtures::key(2)), &result, later()).unwrap();
     store.set_favorite("0004", true, later()).unwrap();
     store.set_memo(&fixtures::key(1), "展開メモ", later()).unwrap();
     assert!(store.add_alert(&fixtures::key(1), on_race_day(9, 0)).unwrap());
@@ -108,8 +111,9 @@ fn rebuild_gives_the_same_tables_and_keeps_user_data() {
     assert!(before.iter().all(|(table, rows)| !rows.is_empty() || panic!("{table} が空")));
     let report = store.rebuild().unwrap();
 
-    assert_eq!((report.replayed, report.failed.len()), (8, 0));
+    assert_eq!((report.replayed, report.failed.len()), (9, 0));
     assert_eq!(dump(&db.0), before);
+    assert_eq!(count(&db.peek(), "SELECT car_no FROM results WHERE warned"), 7);
     assert_eq!(store.favorites().unwrap(), ["0004"]);
     assert_eq!(store.memo(&fixtures::key(1)).unwrap().as_deref(), Some("展開メモ"));
     assert_eq!(store.alerts(on_race_day(9, 0)).unwrap().len(), 1);

@@ -63,6 +63,10 @@ const MISSED_ODDS: [usize; 3] = [4, 5, 9];
 /// ナイターだった開催。最終日の 12R だけ、距離が長い
 const NIGHT: usize = 13;
 const RACES: usize = 12;
+/// 反則、戒告、再試走のあった、昨日のレース
+const NOTED: usize = 8;
+/// 再試走になった車番
+const RETRIAL: usize = 2;
 const HANDICAP: [i64; 8] = [0, 0, 10, 10, 20, 20, 20, 30];
 /// 昨日の 12R のオッズを取った時点(締切の何分前か)
 const ODDS_TAKEN: [i64; 10] = [150, 120, 95, 70, 50, 35, 22, 12, 6, 2];
@@ -267,7 +271,7 @@ impl Demo {
         for race in &races {
             // 前の日までの成績が付くので、結果を足す前に作る
             let program = collect.then(|| self.program(race, date, &races));
-            // 昨日の 5R は2台が事故、7R は1台が欠車
+            // 昨日の 5R は2台が事故、6R は先頭でゴールした車が失格、7R は1台が欠車、8R は反則と戒告と再試走
             let last_day = newest && day.day_no == 3;
             let special = if last_day { race.no } else { 0 };
             let mut outcome = self.go(day, race, special);
@@ -286,6 +290,9 @@ impl Demo {
                     program["playerList"][i]["absent"] = json!("K");
                     program["playerList"][i]["trialRunTime"] = json!("");
                 }
+                if special == NOTED {
+                    program["playerList"][RETRIAL - 1]["trialRetryCode"] = json!(1);
+                }
                 self.store.ingest(&Resource::Program(key), &program, fetched)?;
                 if last_day && race.no == RACES {
                     self.watch_odds(key, &chance)?;
@@ -293,7 +300,10 @@ impl Demo {
                 if !missed {
                     self.store.ingest(&Resource::Odds(key), &odds(&chance, fetched), fetched)?;
                 }
-                let result = self.result(race, &outcome, &chance);
+                let mut result = self.result(race, &outcome, &chance);
+                if special == NOTED {
+                    note(&mut result);
+                }
                 self.store.ingest(&Resource::Result(key), &result, fetched)?;
             }
             for (&rider, run) in race.riders.iter().zip(outcome.runs) {
@@ -389,6 +399,9 @@ impl Demo {
                 cars.into_iter().map(|(car, _)| car).collect()
             })
             .collect();
+        if special == 6 {
+            accidents[laps[goal][0]] = Some("内突");
+        }
         let finished: Vec<usize> =
             laps[goal].iter().copied().filter(|&car| accidents[car].is_none()).collect();
         let runs = (0..8)
@@ -510,7 +523,11 @@ impl Demo {
             .iter()
             .map(|&car| {
                 let (run, r) = (&outcome.runs[car], &self.riders[race.riders[car]]);
-                let code = run.accident.map(|name| if name == "欠責" { 120 } else { 110 });
+                let code = run.accident.map(|name| match name {
+                    "欠責" => 120,
+                    "内突" => 500,
+                    _ => 110,
+                });
                 json!({
                     "order": run.order, "carNo": car + 1, "playerCode": r.code, "playerName": r.name,
                     "retireFlag": 0, "accidentCode": code, "accidentName": run.accident, "foulCode": null,
@@ -535,7 +552,10 @@ impl Demo {
         let absent: Vec<usize> = (0..8).filter(|&car| chance[car] == 0.0).map(|car| car + 1).collect();
         let mut refund = payouts(chance, [order[0], order[1], order[2]]);
         refund["absent"] = json!(absent);
-        json!({"raceResult": rows, "grandNoteList": laps, "refundInfo": refund})
+        json!({
+            "raceResult": rows, "grandNoteList": laps, "refundInfo": refund,
+            "warningPlayerList": [], "trialWarningPlayerList": []
+        })
     }
 
     /// 今日は川口の初日。まだ始まっておらず、出走表と朝のオッズだけがある
@@ -614,6 +634,21 @@ impl Demo {
         )?;
         Ok(())
     }
+}
+
+/// 3号車がフライング、5号車がスタート戒告、4号車が競走戒告、2号車が再試走
+fn note(result: &mut Value) {
+    let mut warned = Vec::new();
+    for row in result["raceResult"].as_array_mut().into_iter().flatten() {
+        match row["carNo"].as_u64() {
+            Some(3) => row["foulCode"] = json!("F"),
+            Some(5) => row["foulCode"] = json!("W"),
+            Some(4) => warned.push(json!({"carNo": 4, "playerName": row["playerName"]})),
+            Some(car) if car == RETRIAL as u64 => row["traialRetryCode"] = json!(1),
+            _ => {}
+        }
+    }
+    result["warningPlayerList"] = json!(warned);
 }
 
 fn merge(base: &mut Value, more: Value) {

@@ -122,7 +122,11 @@ good: FormShare | null, wet: FormShare | null, yearWins: number | null, yearFina
  */
 wins: number | null, places: [number, number, number] | null, rate1: number | null, rate2: number | null, rate3: number | null, };
 
-export type EntryRow = { carNo: number, playerCode: string, playerName: string, age: number | null, rank: string | null, handicapM: number | null, bikeClass: number | null, bikeName: string | null, graduation: string | null, homePlace: number | null, trialMs: number | null, absent: boolean, form: EntryForm | null, 
+export type EntryRow = { carNo: number, playerCode: string, playerName: string, age: number | null, rank: string | null, handicapM: number | null, bikeClass: number | null, bikeName: string | null, graduation: string | null, homePlace: number | null, trialMs: number | null, 
+/**
+ * `trial_ms` が再試走のタイムか
+ */
+retrial: boolean, absent: boolean, form: EntryForm | null, 
 /**
  * この開催の、このレースより前の走。古い順
  */
@@ -364,7 +368,15 @@ export type ResultView = {
 /**
  * 事故・失格・欠車は `None`
  */
-finishOrder: number | null, carNo: number, playerCode: string, playerName: string, bikeName: string | null, handicapM: number | null, trialMs: number | null, raceMs: number | null, stMs: number | null, accidentName: string | null, foulCode: string | null, };
+finishOrder: number | null, carNo: number, playerCode: string, playerName: string, bikeName: string | null, handicapM: number | null, trialMs: number | null, raceMs: number | null, stMs: number | null, accidentName: string | null, 
+/**
+ * スタートの反則
+ */
+foulCode: string | null, 
+/**
+ * 競走戒告を受けたか
+ */
+warned: boolean, retrial: boolean, };
 
 /**
  * 成績と戦績に数える走を絞る条件。空の項目は条件にしない

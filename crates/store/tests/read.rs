@@ -344,6 +344,37 @@ fn the_newest_odds_are_shown() {
 }
 
 #[test]
+fn fouls_warnings_and_retrials_are_kept_for_each_rider() {
+    let mut s = store();
+    let race = key(3, 26, 1);
+    let mut program = fixtures::program(&race);
+    program["playerList"][1]["trialRetryCode"] = json!(1);
+    // 欠車の選手は 5。再試走ではない
+    program["playerList"][5]["trialRetryCode"] = json!(5);
+    s.ingest(&Resource::Program(race), &program, later()).unwrap();
+    let mut result = fixtures::result(&race);
+    // 先頭でゴールした4号車と、3番目の7号車に着がない
+    fixtures::add_accident(&mut result, 0);
+    fixtures::add_accident(&mut result, 2);
+    fixtures::add_warning(&mut result, 8);
+    result["raceResult"][1]["foulCode"] = json!("F");
+    s.ingest(&Resource::Result(race), &result, later()).unwrap();
+
+    let r = s.race(&race).unwrap().unwrap();
+    let order: Vec<_> = r.results.iter().map(|x| (x.finish_order, x.car_no)).collect();
+    assert_eq!(order[0], (Some(2), 5));
+    assert_eq!(order[6..], [(None, 4), (None, 7)], "着のない選手が2人いても、両方とも最後に出す");
+    let cars = |test: fn(&store::ResultView) -> bool| -> Vec<i64> {
+        r.results.iter().filter(|x| test(x)).map(|x| x.car_no).collect()
+    };
+    assert_eq!(cars(|x| x.foul_code.as_deref() == Some("F")), [5]);
+    assert_eq!(cars(|x| x.warned), [8]);
+    assert_eq!(cars(|x| x.retrial), [2]);
+    assert_eq!(r.entries.iter().filter(|e| e.retrial).map(|e| e.car_no).collect::<Vec<_>>(), [2]);
+    assert_eq!((r.laps[0].car_no, r.laps[0].ranks[6]), (4, Some(1)), "ゴールした順は、着がなくても残す");
+}
+
+#[test]
 fn laps_are_lined_up_by_car() {
     let mut s = store();
     let race = key(3, 26, 1);

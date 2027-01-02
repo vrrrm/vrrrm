@@ -10,6 +10,7 @@ import {
   oddsRange,
   payoutLabel,
   placeName,
+  raceNotes,
   seconds,
   timeLabel,
   trackLabel,
@@ -275,7 +276,7 @@ function Results({ rows }: { rows: RaceDetail["results"] }) {
             <td className="num">{seconds(r.trialMs, 2)}</td>
             <td className="num">{seconds(r.raceMs, 3)}</td>
             <td className="num">{seconds(r.stMs, 2)}</td>
-            <td>{[r.finishOrder === null && finishLabel(null, r.accidentName), r.foulCode].filter(Boolean).join(" ")}</td>
+            <td>{[r.finishOrder === null && finishLabel(null, r.accidentName), raceNotes(r)].filter(Boolean).join("、")}</td>
           </tr>
         ))}
       </tbody>
@@ -326,7 +327,10 @@ function Entries({ rows }: { rows: RaceDetail["entries"] }) {
             <td>{e.bikeName}</td>
             <td className="num">{e.graduation}</td>
             <td>{placeName(e.homePlace)}</td>
-            <td className="num">{seconds(e.trialMs, 2)}</td>
+            <td className="num">
+              {e.retrial && <small title="再試走のタイムです">再 </small>}
+              {seconds(e.trialMs, 2)}
+            </td>
             {days.length > 0 && (
               <td>
                 {/* 写したときに着順がつながらないよう、間に空白を入れる */}

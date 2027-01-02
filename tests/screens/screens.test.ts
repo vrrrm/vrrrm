@@ -358,6 +358,32 @@ test("事故と欠車が分かる", async () => {
   assert.equal(await app.count("table.entries tr.absent"), 1);
 });
 
+test("先頭でゴールしても着のない車は、そのわけが周回の図の下に出る", async () => {
+  await openRace(6);
+  await app.until("table.results", "内突");
+  const { raceResult, grandNoteList } = readRaw(demo.db, `result/3/${day}/6`);
+  const last = grandNoteList.toSorted((a: any, b: any) => b.lapNo - a.lapNo)[0];
+  const first = last.rankList.find((r: any) => r.rank === 1).carNo;
+  assert.equal(String(raceResult.find((r: any) => r.accidentName === "内突").carNo), first);
+  assert.ok((await app.text("figure.chart")).includes(`${first} 号車は 1位でゴールしましたが、着はありません(内突)。`));
+});
+
+test("スタートの反則、戒告、再試走を言葉で出す", async () => {
+  await openRace(8);
+  await app.until("table.results", "フライング");
+  const notes = new Map((await app.cells("table.results")).map((r) => [r[1], r[8]]));
+  assert.deepEqual([2, 3, 4, 5, 6].map((car) => notes.get(`${car}`)), [
+    "再試走",
+    "フライング",
+    "競走戒告",
+    "スタート戒告",
+    "",
+  ]);
+  const trials = (await app.cells("table.entries")).map((r) => r.find((cell) => cell.startsWith("再")));
+  assert.deepEqual(trials.map(Boolean), [1, 2, 3, 4, 5, 6, 7, 8].map((car) => car === 2));
+  await openRace(12);
+});
+
 test("オッズの欠けた日とまだ集めていない日を、古い順の一覧から見つけられる", async () => {
   // 開催があったと分かる日。集めた出走表の過去成績と、最近の開催の一覧から
   const held = new Set<string>();

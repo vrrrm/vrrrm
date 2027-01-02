@@ -12,7 +12,10 @@ pub struct ResultRow {
     pub api_order: Option<i64>,
     pub accident_code: Option<i64>,
     pub accident_name: Option<String>,
+    /// スタートの反則
     pub foul_code: Option<String>,
+    /// 競走戒告を受けたか
+    pub warned: bool,
     pub race_ms: Option<i64>,
     pub st_ms: Option<i64>,
 }
@@ -45,18 +48,27 @@ pub struct RaceResult {
 }
 
 pub(crate) fn parse(body: &Value) -> Result<RaceResult, ParseError> {
+    let warned: Vec<i64> = body
+        .get("warningPlayerList")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| int(p, "carNo"))
+        .collect();
     let rows = need_array(body, "raceResult")?
         .iter()
         .map(|r| {
             let api_order = int(r, "order");
+            let car_no = need_int(r, "carNo")?;
             Ok(ResultRow {
-                car_no: need_int(r, "carNo")?,
+                car_no,
                 player: Player::from_value(r)?,
                 finish_order: finish_order(api_order),
                 api_order,
                 accident_code: int(r, "accidentCode"),
                 accident_name: text(r, "accidentName"),
                 foul_code: text(r, "foulCode"),
+                warned: warned.contains(&car_no),
                 race_ms: lap_millis(r, "raceTime"),
                 st_ms: millis(r, "st"),
             })
@@ -127,6 +139,19 @@ mod tests {
         let row = parse(&body).unwrap().rows.pop().unwrap();
         assert_eq!((row.finish_order, row.api_order, row.race_ms), (None, Some(9), None));
         assert_eq!(row.accident_name.as_deref(), Some("落車"));
+    }
+
+    #[test]
+    fn riders_warned_for_the_race_are_marked() {
+        let mut body = fixtures::result(&fixtures::key(1));
+        let warned = |body: &Value| -> Vec<i64> {
+            parse(body).unwrap().rows.iter().filter(|r| r.warned).map(|r| r.car_no).collect()
+        };
+        assert!(warned(&body).is_empty());
+        fixtures::add_warning(&mut body, 7);
+        // 試走での注意は、公式の結果のページにも出ていない
+        body["trialWarningPlayerList"] = json!([{"carNo": 2, "playerName": "架空　二郎"}]);
+        assert_eq!(warned(&body), [7]);
     }
 
     #[test]

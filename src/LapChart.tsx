@@ -37,6 +37,9 @@ export default function LapChart({ laps, results }: Props) {
   const strong = pointed?.carNo ?? winner;
   const move = (lap: number, rank: number) =>
     setActive({ lap: clamp(lap, last), rank: 1 + clamp(rank - 1, deepest - 1) });
+  /** ゴールはしたのに、失格などで着がない車。図の順位と着がずれる */
+  const goal = (carNo: number) => laps.find((l) => l.carNo === carNo)?.ranks[last];
+  const placeless = results.filter((r) => r.finishOrder === null && r.accidentName && goal(r.carNo));
   // 太い線とその車番を、ほかの車より手前に描く
   const ordered = laps.toSorted((a, b) => Number(a.carNo === strong) - Number(b.carNo === strong));
 
@@ -101,6 +104,11 @@ export default function LapChart({ laps, results }: Props) {
           ))}
         </svg>
       </div>
+      {placeless.map((r) => (
+        <p key={r.carNo} className="muted">
+          {r.carNo} 号車は {goal(r.carNo)}位でゴールしましたが、着はありません({r.accidentName})。
+        </p>
+      ))}
       <details>
         <summary>表で見る</summary>
         <table className="laps">

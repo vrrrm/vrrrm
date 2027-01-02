@@ -1,4 +1,4 @@
-import type { DayRow, Imported, PayoutRow } from "./api";
+import type { DayRow, Imported, PayoutRow, ResultView } from "./api";
 
 export const PLACES: readonly (readonly [number, string])[] = [
   [2, "川口"],
@@ -20,6 +20,14 @@ export const BETS: readonly (readonly [string, string])[] = [
 
 const KINDS: Record<string, string> = { info: "レース情報", program: "出走表", result: "結果", odds: "オッズ" };
 export const TRACKS: Record<number, string> = { 0: "良", 1: "湿", 2: "風", 3: "油", 4: "荒", 5: "斑" };
+/** スタートの反則。名前は、公式の結果のページの凡例にあるもの */
+const FOULS: Record<string, string> = {
+  F: "フライング",
+  L: "出残り",
+  A: "その他異常発走",
+  B: "後方スタート",
+  W: "スタート戒告",
+};
 const WEEK = "日月火水木金土";
 
 export const placeName = (code: number | null) =>
@@ -145,6 +153,10 @@ export function payoutLabel({ refundYen, typeName }: Pick<PayoutRow, "refundYen"
 /** 着順の欄。着がなければ、事故や欠車の名前 */
 export const finishLabel = (order: number | null, accident: string | null) =>
   order !== null ? String(order) : (accident ?? "着なし");
+
+/** 着のほかに残しておきたいこと。スタートの反則、競走戒告、再試走 */
+export const raceNotes = ({ foulCode, warned, retrial }: Pick<ResultView, "foulCode" | "warned" | "retrial">) =>
+  [foulCode && (FOULS[foulCode] ?? foulCode), warned && "競走戒告", retrial && "再試走"].filter(Boolean).join("、");
 
 /** 取り込んだ結果。0件のものは書かない */
 export function importLabel(d: Imported): string {

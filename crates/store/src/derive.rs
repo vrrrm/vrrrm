@@ -203,8 +203,8 @@ fn race_result(conn: &Connection, key: &RaceKey, result: &RaceResult) -> Result<
         player(conn, &r.player)?;
         conn.prepare_cached(
             "INSERT INTO results (race_id, car_no, player_code, finish_order, api_order, accident_code,
-                accident_name, foul_code, race_ms, st_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                accident_name, foul_code, race_ms, st_ms, warned)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )?
         .execute(params![
             id,
@@ -216,7 +216,8 @@ fn race_result(conn: &Connection, key: &RaceKey, result: &RaceResult) -> Result<
             r.accident_name,
             r.foul_code,
             r.race_ms,
-            r.st_ms
+            r.st_ms,
+            r.warned
         ])?;
     }
     for l in &result.laps {

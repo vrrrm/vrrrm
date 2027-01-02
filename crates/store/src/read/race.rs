@@ -10,6 +10,9 @@ use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+/// 再試走のタイムか(`e` は `entries`)。公式の結果のページで「再」と付くのは、コードが 1 の車。欠車は 5
+pub(super) const RETRIAL: &str = "COALESCE(e.trial_retry_code = 1, 0)";
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +39,8 @@ pub struct EntryRow {
     pub graduation: Option<String>,
     pub home_place: Option<i64>,
     pub trial_ms: Option<i64>,
+    /// `trial_ms` が再試走のタイムか
+    pub retrial: bool,
     pub absent: bool,
     pub form: Option<EntryForm>,
     /// この開催の、このレースより前の走。古い順
@@ -136,7 +141,11 @@ pub struct ResultView {
     pub race_ms: Option<i64>,
     pub st_ms: Option<i64>,
     pub accident_name: Option<String>,
+    /// スタートの反則
     pub foul_code: Option<String>,
+    /// 競走戒告を受けたか
+    pub warned: bool,
+    pub retrial: bool,
 }
 
 /// 1台の、周回ごとの順位
@@ -335,11 +344,11 @@ impl Store {
     }
 
     fn entries(&self, race: &RaceKey) -> Result<Vec<EntryRow>, StoreError> {
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT e.car_no, e.player_code, p.name, e.age, e.rank, e.handicap_m, e.bike_class, e.bike_name,
-                    p.graduation, p.home_place_code, e.trial_ms, e.absent
-               FROM entries e JOIN players p USING (player_code) WHERE e.race_id = ?1 ORDER BY e.car_no",
-        )?;
+                    p.graduation, p.home_place_code, e.trial_ms, e.absent, {RETRIAL}
+               FROM entries e JOIN players p USING (player_code) WHERE e.race_id = ?1 ORDER BY e.car_no"
+        ))?;
         let rows = stmt.query_map([race.id()], |r| {
             Ok(EntryRow {
                 car_no: r.get(0)?,
@@ -354,6 +363,7 @@ impl Store {
                 home_place: r.get(9)?,
                 trial_ms: r.get(10)?,
                 absent: r.get(11)?,
+                retrial: r.get(12)?,
                 form: None,
                 meeting: Vec::new(),
             })
@@ -451,13 +461,13 @@ impl Store {
 
     /// 着順。着のない選手(事故・欠車)は最後
     fn results(&self, race: &RaceKey) -> Result<Vec<ResultView>, StoreError> {
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT x.finish_order, x.car_no, x.player_code, p.name, e.bike_name, e.handicap_m, e.trial_ms,
-                    x.race_ms, x.st_ms, x.accident_name, x.foul_code
+                    x.race_ms, x.st_ms, x.accident_name, x.foul_code, x.warned, {RETRIAL}
                FROM results x JOIN players p USING (player_code)
                LEFT JOIN entries e ON e.race_id = x.race_id AND e.car_no = x.car_no
-              WHERE x.race_id = ?1 ORDER BY x.finish_order IS NULL, x.finish_order, x.car_no",
-        )?;
+              WHERE x.race_id = ?1 ORDER BY x.finish_order IS NULL, x.finish_order, x.car_no"
+        ))?;
         let rows = stmt.query_map([race.id()], |r| {
             Ok(ResultView {
                 finish_order: r.get(0)?,
@@ -471,6 +481,8 @@ impl Store {
                 st_ms: r.get(8)?,
                 accident_name: r.get(9)?,
                 foul_code: r.get(10)?,
+                warned: r.get(11)?,
+                retrial: r.get(12)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

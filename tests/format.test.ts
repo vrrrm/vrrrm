@@ -18,6 +18,7 @@ import {
   payoutLabel,
   personName,
   placeName,
+  raceNotes,
   rate,
   seconds,
   signed,
@@ -49,6 +50,14 @@ test("残りの時間は、近づくほど細かく出す", () => {
   assert.equal(remaining("2026-12-31T16:29:01", until), "9分59秒");
   assert.equal(remaining("2026-12-31T16:38:55", until), "5秒");
   assert.equal(remaining("2026-12-31T16:40:00", until), "0秒");
+});
+
+test("反則と戒告は言葉で出し、知らないコードはそのまま出す", () => {
+  const none = { foulCode: null, warned: false, retrial: false };
+  assert.equal(raceNotes(none), "");
+  assert.equal(raceNotes({ ...none, foulCode: "F" }), "フライング");
+  assert.equal(raceNotes({ ...none, foulCode: "Z" }), "Z");
+  assert.equal(raceNotes({ foulCode: "W", warned: true, retrial: true }), "スタート戒告、競走戒告、再試走");
 });
 
 test("オッズは 1000 倍以上で小数を出さない", () => {
