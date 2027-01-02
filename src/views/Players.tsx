@@ -43,7 +43,8 @@ export default function Players({ player, onSelect }: Props) {
   const [rank, setRank] = useState("");
   const { data, error } = useQuery(
     [favorites, home, rank, query].join("/"),
-    () => api.players({ query, favorites, homePlace: numberOf(home), rank }),
+    // 次の一覧が届くまで前の一覧を出しておくので、並び順も一覧と一緒に覚える
+    async () => ({ ...(await api.players({ query, favorites, homePlace: numberOf(home), rank })), ranked: rank !== "" }),
     { revision, keep: true },
   );
 
@@ -97,7 +98,7 @@ export default function Players({ player, onSelect }: Props) {
           <p className="muted">
             {data.total.toLocaleString()} 人
             {data.total > data.players.length && `(先頭の ${data.players.length} 人を表示)`}
-            {rank && "。集めた中で最も新しい出走表のランクの順です"}
+            {data.ranked && "。集めた中で最も新しい出走表のランクの順です"}
           </p>
         )}
         {data?.players.map((p) => (
@@ -109,7 +110,7 @@ export default function Players({ player, onSelect }: Props) {
               onClick={() => choose(p.code)}
             >
               {/* 左端は、並び順の元。両方を出すと、名前が入りきらない */}
-              <span className="muted">{rank ? p.rank : p.code}</span>
+              <span className="muted">{data.ranked ? p.rank : p.code}</span>
               <strong>{personName(p.name)}</strong>
               <span className="muted">
                 {placeName(p.homePlace)}

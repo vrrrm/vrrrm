@@ -56,6 +56,7 @@ test("控えを作り、後から変えたデータを、控えの時点に戻�
 
   // やめれば、何も変わらない
   await app.click("button", "やめる");
+  await app.until("button:not(:disabled)", "控えから戻す");
   assert.equal(await app.count("table.plan"), 0);
   await openMemo();
   assert.equal(await app.value("textarea"), "控えの後に書いた");
