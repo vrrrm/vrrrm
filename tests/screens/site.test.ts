@@ -1,6 +1,6 @@
 // ボタンを押して送り、返ってきた内容で画面が変わるところまでを確かめる。相手は PC の中の偽のサイトで、公式サイトには送らない
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, afterEach, before, test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { makeDemo, openApp, readAll, readRaw, removeDemo, type App } from "./app.ts";
 import { openSite, type Sent } from "./site.ts";
@@ -12,10 +12,10 @@ let app: App | undefined;
 let site: Awaited<ReturnType<typeof openSite>> | undefined;
 
 const dayBefore = (days: number) => new Date(Date.parse(today) - days * 86_400_000).toISOString().slice(0, 10);
-/** 答え方を決めて、`time`(今日の時刻)にアプリを開く */
-const start = async (time: string, answer: (sent: Sent) => unknown) => {
+/** 答え方を決めて、アプリを開く。`time` は今日の時刻で、なければ画面も本当の時刻で動く */
+const start = async (answer: (sent: Sent) => unknown, time?: string) => {
   site = await openSite(answer);
-  app = await openApp(demo, { now: `${today}T${time}`, site: site.url });
+  app = await openApp(demo, { now: time && `${today}T${time}`, site: site.url });
   return { app, sent: site.sent };
 };
 const stop = async () => {
@@ -33,8 +33,10 @@ before(() => {
   conn.close();
 });
 
-after(async () => {
-  await stop();
+// 途中で失敗しても、偽のサイトを閉じる。開いたままだと、テストが終わらない
+afterEach(stop);
+
+after(() => {
   if (demo) removeDemo(demo.dir);
 });
 
@@ -45,7 +47,7 @@ test("知らせた後に発走が遅れても、新しい締切の前に、も�
   Object.assign(late.today[0], { raceStartTime: "10:49", telvoteTime: "10:47" });
   const answer = ({ path }: Sent) => (path.endsWith("/Hold/Today") ? late : undefined);
 
-  const first = await start("10:21:57", answer);
+  const first = await start(answer, "10:21:57");
   await first.app.click("article.card button.toggle", "締切前に知らせる");
   await first.app.until("table.alerts td", "10:22 に知らせました");
   await first.app.until("table.alerts td", "10:27");
@@ -55,10 +57,9 @@ test("知らせた後に発走が遅れても、新しい締切の前に、も�
   assert.deepEqual(first.sent.map((s) => s.path), ["/race_info/", "/race_info/XML/Hold/Today"]);
   await stop();
 
-  const second = await start("10:41:57", answer);
+  const second = await start(answer, "10:41:57");
   await second.app.until("table.alerts td", "10:42 に知らせました");
   assert.equal(second.sent.length, 0, "知らせるために送ることはしない");
-  await stop();
 });
 
 test("全場の期間を選ぶと、出ていた件数だけを送る", async () => {
@@ -67,7 +68,8 @@ test("全場の期間を選ぶと、出ていた件数だけを送る", async ()
   const missing = Array.from({ length: 12 }, (_, i) => i + 1).filter((no) => !taken.has(no));
   assert.equal(missing.length, 3);
   const odds = readRaw(demo.db, `odds/3/${dayBefore(1)}/1`);
-  const opened = await start("10:00:00", ({ path, body }) => (path.endsWith("/Odds") && body.placeCode === 3 ? odds : undefined));
+  // 「該当なし」をいつ取り直すかは、確かめた時刻で決まる。画面と収集の時計をそろえておく
+  const opened = await start(({ path, body }) => (path.endsWith("/Odds") && body.placeCode === 3 ? odds : undefined));
   await opened.app.click("button.tab", "データ収集");
   assert.equal(await opened.app.js(`[...document.querySelectorAll("button")].find((b) => b.textContent === "この期間").disabled`), true);
   await opened.app.fill(".range select", "");
