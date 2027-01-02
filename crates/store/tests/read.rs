@@ -1341,6 +1341,15 @@ fn a_meeting_lines_up_every_rider_by_day() {
     assert_eq!(order, ["0005", "0007", "0004", "0008", "0003", "0006", "0002", "0001"]);
     assert_eq!(riders[2].1[1..], [(two.clone(), 1, Some(1)), (two.clone(), 11, None)]);
 
+    // 前の日までで終えた人は、番号の大きいレースに乗っていても、後ろに並ぶ
+    let twelve = key(3, 25, 12);
+    let mut result = fixtures::result(&twelve);
+    result["raceResult"].as_array_mut().unwrap().truncate(1);
+    result["raceResult"][0]["playerCode"] = json!("0099");
+    s.ingest(&Resource::Result(twelve), &result, later()).unwrap();
+    let (_, riders) = view(&s, 26, later());
+    assert_eq!(riders[8], ("0099".to_owned(), vec![(one.clone(), 12, Some(1))]));
+
     // これからの日は出さない
     assert_eq!(view(&s, 26, morning(24)).0.len(), 2);
     assert_eq!(view(&s, 26, morning(25)).0.len(), 3);
@@ -1357,7 +1366,7 @@ fn a_meeting_lines_up_every_rider_by_day() {
     let (days, riders) = view(&s, 26, later());
     assert_eq!(days.iter().map(|d| d.0.as_str()).collect::<Vec<_>>(), ["24", "26", "27"]);
     assert_eq!(riders[0].1, [(two.clone(), 1, Some(2)), (two, 11, Some(2))]);
-    assert_eq!(view(&s, 25, later()).0, [(one, vec![])]);
+    assert_eq!(view(&s, 25, later()).0, [(one, vec![12])]);
 }
 
 #[test]

@@ -28,7 +28,7 @@ export default function Meeting({ race: { place, date }, onSelect }: Props) {
       <p className="muted">
         最後に走ったレースの新しい順で、同じレースなら着順です。着順を押すと、そのレースを開きます。
         {lacking.length > 0 &&
-          ` ${lacking.join("、")} は、結果がそろっていません。ほかの出走表に付いていた過去成績で補っていますが、出ていない走もあります。`}
+          ` ${lacking.join("、")} は、結果がそろっていません。ほかの出走表に付いていた過去成績で補っていますが、載っていない走もあります。`}
       </p>
       <table className="meeting">
         <thead>
