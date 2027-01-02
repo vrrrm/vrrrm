@@ -509,7 +509,7 @@ button.star[aria-pressed="true"] {
 
 /* 表の中では、行の高さを変えない */
 td button.star {
-  padding: 0 0.15rem;
+  padding: 0 0.3rem 0 0;
 }
 
 td button.toggle {
@@ -575,6 +575,11 @@ thead th {
 }
 
 /* 節のまとめ。1日に2回走った選手は、横に並べる */
+/* 開催の日が増えるほど広くなる表。狭い窓でも入るように、列の間を詰める */
+:is(.entries, .meeting) :is(th, td) {
+  padding-inline: 0.5rem;
+}
+
 .meeting .run + .run {
   margin-left: 0.8rem;
 }

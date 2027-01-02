@@ -61,7 +61,8 @@ export default function Meeting({ race: { place, date }, onSelect, ...sort }: Pr
           {sortRows(riders, sort.sort, COLUMNS).map((r) => (
             <tr key={r.code}>
               <td>
-                <Star code={r.code} name={r.name} favorite={r.favorite} /> <PlayerLink code={r.code} name={r.name} />
+                <Star code={r.code} name={r.name} favorite={r.favorite} />
+                <PlayerLink code={r.code} name={r.name} />
               </td>
               <td>{r.rank}</td>
               <td>{placeName(r.homePlace)}</td>

@@ -371,7 +371,7 @@ function Entries({ rows, ...sort }: SortProps & { rows: RaceDetail["entries"] })
               <Car no={e.carNo} />
             </td>
             <td>
-              <Star code={e.playerCode} name={e.playerName} favorite={e.favorite} />{" "}
+              <Star code={e.playerCode} name={e.playerName} favorite={e.favorite} />
               <PlayerLink code={e.playerCode} name={e.playerName} />
               {e.absent && " (欠車)"}
               {!!e.form?.otherRaces.length && (

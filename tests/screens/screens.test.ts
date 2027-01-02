@@ -24,7 +24,7 @@ let day: string;
 
 const name = (raw: string) => raw.replace(/\s+/g, " ");
 /** 名前の前にある、お気に入りのボタンを除く */
-const unstarred = (cell: string) => name(cell).replace(/^[☆★] /, "");
+const unstarred = (cell: string) => name(cell).replace(/^[☆★] ?/, "");
 const PLACES = new Map([[2, "川口"], [3, "伊勢崎"], [4, "浜松"], [5, "飯塚"], [6, "山陽"]]);
 const openRace = async (raceNo: number, label?: string) => {
   await openDay(app, day, label);
