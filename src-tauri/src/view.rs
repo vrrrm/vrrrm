@@ -5,7 +5,8 @@ use crate::state::{Answer, AppState, site};
 use jiff::civil::Date;
 use store::{
     BetType, Comparison, DayDetail, DayMonth, DayRow, MeetingDetail, MemoPage, OddsHistory, PlayerDetail,
-    PlayerPage, RaceDetail, RaceKey, RacePage, RunFilter, SearchChoices, SearchPage, SearchQuery, TodayView,
+    PlayerFilter, PlayerPage, RaceDetail, RaceKey, RacePage, RunFilter, SearchChoices, SearchPage,
+    SearchQuery, TodayView,
 };
 use tauri::State;
 
@@ -121,8 +122,8 @@ pub fn memos(state: State<'_, AppState>, words: String) -> Answer<MemoPage> {
 }
 
 #[tauri::command(async)]
-pub fn players(state: State<'_, AppState>, query: String, favorites: bool) -> Answer<PlayerPage> {
-    state.with_store(|s| s.players(&query, favorites, PLAYERS))
+pub fn players(state: State<'_, AppState>, filter: PlayerFilter) -> Answer<PlayerPage> {
+    state.with_store(|s| s.players(&filter, PLAYERS))
 }
 
 #[tauri::command(async)]

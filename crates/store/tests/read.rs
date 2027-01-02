@@ -4,7 +4,7 @@ use jiff::ToSpan;
 use jiff::civil::{Date, DateTime, date};
 use parse::{RaceKey, Resource, fixtures};
 use serde_json::{Value, json};
-use store::{BetType, RaceLine, RunFilter, SearchQuery, SearchRow, Store, Trouble};
+use store::{BetType, PlayerFilter, RaceLine, RunFilter, SearchQuery, SearchRow, Store, Trouble};
 
 fn later() -> DateTime {
     date(2026, 12, 29).at(19, 0, 0, 0)
@@ -557,7 +557,8 @@ fn players_are_found_by_part_of_the_name() {
     let list = json!([{"playerList": [{"playerCode": "0001", "playerName": "架空　一郎", "playerNameKana": "カクウ　イチロウ"}]}]);
     s.ingest(&Resource::Players, &list, later()).unwrap();
     let found = |q: &str| -> Vec<String> {
-        s.players(q, false, 100).unwrap().players.into_iter().map(|p| p.code).collect()
+        let filter = PlayerFilter { query: q.into(), ..Default::default() };
+        s.players(&filter, 100).unwrap().players.into_iter().map(|p| p.code).collect()
     };
     assert_eq!(found("").len(), 8);
     // 間の空白は、あってもなくてもよい
@@ -567,8 +568,44 @@ fn players_are_found_by_part_of_the_name() {
     // 記号は、何にでも当たる印ではなく文字として扱う
     assert!(found("%").is_empty() && found("_").is_empty() && found("\\").is_empty());
 
-    let page = s.players("架空", false, 3).unwrap();
+    let page = s.players(&PlayerFilter { query: "架空".into(), ..Default::default() }, 3).unwrap();
     assert_eq!((page.players.len(), page.total), (3, 8));
+}
+
+#[test]
+fn players_are_narrowed_by_home_and_rank() {
+    let mut s = store();
+    let ranked = |s: &mut Store, race: RaceKey, ranks: [Value; 8]| {
+        let mut program = fixtures::program(&race);
+        for (i, rank) in ranks.into_iter().enumerate() {
+            program["playerList"][i]["rank"] = rank;
+            program["playerList"][i]["placeCode"] = json!(if i < 3 { 2 } else { 3 });
+        }
+        s.ingest(&Resource::Program(race), &program, later()).unwrap();
+    };
+    let none = || Value::Null;
+    let r = |rank: &str| json!(rank);
+    ranked(&mut s, key(3, 26, 1), ["S-10", "S-9", "A-1", "A-2", "B-1", "S-1", "A-3", "B-2"].map(r));
+    // 新しいほうの出走表で、8号車は S に上がった。ランクのない出走表は見ない
+    ranked(&mut s, key(3, 26, 2), [none(), none(), none(), none(), none(), none(), none(), r("S-48")]);
+    let found = |filter: PlayerFilter| -> Vec<(String, String)> {
+        let page = s.players(&filter, 100).unwrap();
+        assert_eq!(page.total, page.players.len() as i64);
+        page.players.into_iter().map(|p| (p.code, p.rank.unwrap())).collect()
+    };
+    let pair = |code: &str, rank: &str| (code.to_owned(), rank.to_owned());
+    let rank = |rank: &str| PlayerFilter { rank: Some(rank.into()), ..Default::default() };
+    let s_class = [pair("0006", "S-1"), pair("0002", "S-9"), pair("0001", "S-10"), pair("0008", "S-48")];
+    assert_eq!(found(rank("S")), s_class, "ランクの番号の順");
+    assert_eq!(found(PlayerFilter { home_place: Some(2), ..rank("S") }), s_class[1..3]);
+    assert_eq!(found(PlayerFilter { query: "架空　二郎".into(), ..rank("S") }), s_class[1..2]);
+    let kawaguchi = found(PlayerFilter { home_place: Some(2), ..Default::default() });
+    assert_eq!(kawaguchi, [pair("0001", "S-10"), pair("0002", "S-9"), pair("0003", "A-1")], "コードの順");
+    assert_eq!(found(rank("")).len(), 8, "画面の空欄は空文字で届く");
+    assert_eq!(
+        s.player("0008", &RunFilter::default(), None).unwrap().unwrap().player.rank.as_deref(),
+        Some("S-48")
+    );
 }
 
 #[test]
@@ -576,7 +613,7 @@ fn favorites_are_kept_even_without_a_name() {
     let s = store();
     s.set_favorite("0002", true, later()).unwrap();
     s.set_favorite("9999", true, later()).unwrap();
-    let page = s.players("", true, 100).unwrap();
+    let page = s.players(&PlayerFilter { favorites: true, ..Default::default() }, 100).unwrap();
     let got: Vec<_> = page.players.iter().map(|p| (p.name.as_str(), p.favorite)).collect();
     assert_eq!(got, [("架空　二郎", true), ("9999", true)]);
     assert!(!s.player("0001", &RunFilter::default(), Some(50)).unwrap().unwrap().player.favorite);

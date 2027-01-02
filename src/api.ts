@@ -11,6 +11,7 @@ import type {
   MemoPage,
   OddsHistory,
   PlayerDetail,
+  PlayerFilter,
   PlayerPage,
   RaceDetail,
   RacePage,
@@ -49,7 +50,7 @@ export const api = {
     invoke<RaceDetail | null>("race", { place, date, raceNo }),
   oddsHistory: (place: number, date: string, raceNo: number, bet: string) =>
     invoke<OddsHistory>("odds_history", { place, date, raceNo, bet }),
-  players: (query: string, favorites: boolean) => invoke<PlayerPage>("players", { query, favorites }),
+  players: (filter: PlayerFilter) => invoke<PlayerPage>("players", { filter }),
   /** `all` が偽なら、戦績は新しいほうの一部だけを返す。成績は、いつもすべての走で数える */
   player: (code: string, filter: RunFilter, all: boolean) =>
     invoke<PlayerDetail | null>("player", { code, filter, all }),

@@ -45,6 +45,21 @@ pub struct PlayerRow {
     pub graduation: Option<String>,
     pub retired: bool,
     pub favorite: bool,
+    /// 集めた出走表のうち、最も新しいもののランク。「S-28」の形
+    pub rank: Option<String>,
+}
+
+/// 選手の一覧を絞る条件。空の項目は条件にしない
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts", optional_fields))]
+#[serde(rename_all = "camelCase", default)]
+pub struct PlayerFilter {
+    /// コード・名前・カナの一部
+    pub query: String,
+    pub favorites: bool,
+    pub home_place: Option<i64>,
+    /// `S`、`A`、`B` のどれか。指定すると、ランクの順に並べる
+    pub rank: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -194,7 +209,10 @@ pub struct PlayerDetail {
 /// 選手の一覧に載っていないお気に入りも、コードだけは出す
 const ROWS: &str =
     "SELECT c.player_code, COALESCE(p.name, c.player_code), p.kana, p.home_place_code, p.graduation,
-        COALESCE(p.retired, 0), f.player_code IS NOT NULL, COUNT(*) OVER ()
+        COALESCE(p.retired, 0), f.player_code IS NOT NULL,
+        (SELECT rank FROM entries e WHERE e.player_code = c.player_code AND rank IS NOT NULL
+          ORDER BY race_id DESC LIMIT 1) AS latest_rank,
+        COUNT(*) OVER ()
    FROM (SELECT player_code FROM players UNION SELECT player_code FROM user_favorites) c
    LEFT JOIN players p USING (player_code)
    LEFT JOIN user_favorites f USING (player_code)";
@@ -208,23 +226,28 @@ fn player_row(r: &Row<'_>) -> rusqlite::Result<PlayerRow> {
         graduation: r.get(4)?,
         retired: r.get(5)?,
         favorite: r.get(6)?,
+        rank: r.get(7)?,
     })
 }
 
 impl Store {
-    /// コード・名前・カナの一部で探す。空なら全員
-    pub fn players(&self, query: &str, favorites: bool, limit: usize) -> Result<PlayerPage, StoreError> {
-        let (like, kana) = like_patterns(query);
+    pub fn players(&self, filter: &PlayerFilter, limit: usize) -> Result<PlayerPage, StoreError> {
+        let (like, kana) = like_patterns(&filter.query);
         let mut stmt = self.conn.prepare_cached(&format!(
             "{ROWS} WHERE {PLAYER_MATCH} AND (NOT :favorites OR f.player_code IS NOT NULL)
-              ORDER BY c.player_code LIMIT :limit"
+                AND (:home IS NULL OR p.home_place_code = :home)
+                AND (:rank IS NULL OR latest_rank LIKE :rank || '-%')
+              ORDER BY IIF(:rank IS NULL, 0, CAST(SUBSTR(latest_rank, LENGTH(:rank) + 2) AS INTEGER)),
+                       c.player_code LIMIT :limit"
         ))?;
         let mut total = 0;
-        let params =
-            named_params! { ":like": like, ":kana": kana, ":favorites": favorites, ":limit": limit as i64 };
+        let params = named_params! {
+            ":like": like, ":kana": kana, ":favorites": filter.favorites, ":home": filter.home_place,
+            ":rank": filter.rank.as_deref().filter(|rank| !rank.is_empty()), ":limit": limit as i64,
+        };
         let players = stmt
             .query_map(params, |r| {
-                total = r.get(7)?;
+                total = r.get(8)?;
                 player_row(r)
             })?
             .collect::<Result<_, _>>()?;

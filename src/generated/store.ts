@@ -348,6 +348,19 @@ byCar: Array<StatGroup>, byTrack: Array<TrackStats>, pace: Array<PaceStats>, his
  */
 handicaps: Array<number>, profile: Profile | null, memo: string | null, };
 
+/**
+ * 選手の一覧を絞る条件。空の項目は条件にしない
+ */
+export type PlayerFilter = { 
+/**
+ * コード・名前・カナの一部
+ */
+query: string, favorites: boolean, homePlace?: number, 
+/**
+ * `S`、`A`、`B` のどれか。指定すると、ランクの順に並べる
+ */
+rank?: string, };
+
 export type PlayerMemoRow = { code: string, name: string, memo: string, updatedAt: string, };
 
 export type PlayerPage = { players: Array<PlayerRow>, 
@@ -356,7 +369,11 @@ export type PlayerPage = { players: Array<PlayerRow>,
  */
 total: number, };
 
-export type PlayerRow = { code: string, name: string, kana: string | null, homePlace: number | null, graduation: string | null, retired: boolean, favorite: boolean, };
+export type PlayerRow = { code: string, name: string, kana: string | null, homePlace: number | null, graduation: string | null, retired: boolean, favorite: boolean, 
+/**
+ * 集めた出走表のうち、最も新しいもののランク。「S-28」の形
+ */
+rank: string | null, };
 
 /**
  * 収集した結果と、出走表に付いてきた過去成績を合わせた集計

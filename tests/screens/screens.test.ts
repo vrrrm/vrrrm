@@ -136,7 +136,7 @@ test("本日の開催から、発走前のレースを開ける", async () => {
 test("お気に入りの選手が乗るレースと、これからの開催が分かる", async () => {
   await app.click("button.tab", "本日の開催");
   const { today: [now], tomorrow, next } = readRaw(demo.db, "hold/today");
-  const favorites = (await app.js(`window.__TAURI_INTERNALS__.invoke("players", { query: "", favorites: true })`)).players;
+  const favorites = (await app.js(`window.__TAURI_INTERNALS__.invoke("players", { filter: { favorites: true } })`)).players;
   const codes = favorites.map((p: any) => p.code);
   const expected = readAll(demo.db, `program/${now.placeCode}/${now.periodStartDate}/%`).flatMap(([resource, body]) =>
     body.playerList
@@ -597,6 +597,35 @@ test("結果から選手を開き、お気に入りで絞れる", async () => {
   await app.until("aside p", "96 人");
 });
 
+test("選手の一覧を、所属と、最も新しい出走表のランクで絞れる", async () => {
+  const ranks = new Map<string, { race: string; rank: string }>();
+  for (const [resource, { playerList }] of readAll(demo.db, "program/%")) {
+    const [, place, date, no = ""] = resource.split("/");
+    const race = `${date}/${place}/${no.padStart(2, "0")}`;
+    for (const p of playerList) if (race > (ranks.get(p.playerCode)?.race ?? "")) ranks.set(p.playerCode, { race, rank: p.rank });
+  }
+  const expected = readRaw(demo.db, "players")
+    .flatMap((group: any) => group.playerList)
+    .map((p: any) => ({ code: p.playerCode, home: PLACES.get(p.placeCode)!, rank: ranks.get(p.playerCode)?.rank ?? "" }))
+    .filter((p: any) => p.home === "伊勢崎");
+  const shown = (): Promise<string[]> =>
+    app.js(`[...document.querySelectorAll("aside .player button.item")].map((b) => b.children[0].textContent + " " + b.children[2].textContent)`);
+  const lines = (list: any[], left: string) => list.map((p) => `${p[left]} ${p.home}`);
+
+  await app.click("button.tab", "選手");
+  await app.fill("select[aria-label='所属']", "3");
+  await app.until("aside p", `${expected.length} 人`);
+  assert.deepEqual(await shown(), lines(expected, "code"));
+  await app.fill("select[aria-label='ランク']", "S");
+  await app.until("aside p", "最も新しい出走表のランクの順です");
+  const number = (p: any) => Number(p.rank.split("-")[1]);
+  const top = expected.filter((p: any) => p.rank.startsWith("S-")).sort((a: any, b: any) => number(a) - number(b));
+  assert.ok(top.length > 1 && top.length < expected.length);
+  assert.deepEqual(await shown(), lines(top, "rank"));
+  for (const label of ["所属", "ランク"]) await app.fill(`select[aria-label='${label}']`, "");
+  await app.until("aside p", "96 人");
+});
+
 test("選手の成績は、絞っても戦績の行と合い、レース運びは保存した応答と同じ", async () => {
   await openRace(12);
   const [winner] = readRaw(demo.db, `result/3/${day}/12`).raceResult;
@@ -742,7 +771,7 @@ test("検索の条件ごとの件数は、保存した応答から数えた数�
   });
   const invoke = (command: string, args: object) =>
     app.js(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
-  const favorites = (await invoke("players", { query: "", favorites: true })).players.map((p: any) => p.code);
+  const favorites = (await invoke("players", { filter: { favorites: true } })).players.map((p: any) => p.code);
   const memos = (await invoke("memos", { words: "" })).races.map((m: any) => `${m.place}/${m.date}/${m.raceNo}`);
   type Race = (typeof results)[number];
   const count = (test: (race: Race) => boolean, row: (row: any) => boolean = () => true) => {

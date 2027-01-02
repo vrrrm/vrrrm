@@ -16,8 +16,8 @@ pub use line::{RaceLine, TopRider};
 pub use meeting::{MeetingDay, MeetingDetail, MeetingRider};
 pub use memo::{MemoPage, PlayerMemoRow, RaceMemoRow};
 pub use player::{
-    History, HistoryRow, PaceStats, PlayerDetail, PlayerPage, PlayerRow, PlayerStats, Profile, RunFilter,
-    StatGroup, TrackStats,
+    History, HistoryRow, PaceStats, PlayerDetail, PlayerFilter, PlayerPage, PlayerRow, PlayerStats, Profile,
+    RunFilter, StatGroup, TrackStats,
 };
 pub use race::{
     EntryRow, LapLine, MeetingRun, OddsHistory, OddsLine, OddsPoint, OddsRow, OddsView, PayoutRow,

@@ -6,11 +6,13 @@ import {
   type PlayerRow,
   type StatGroup,
 } from "../api";
-import { Car, ErrorText, FetchButton } from "../components";
+import { Car, Choice, ErrorText, FetchButton } from "../components";
 import {
   dayLabel,
   finishLabel,
+  numberOf,
   personName,
+  PLACES,
   placeName,
   rate,
   seconds,
@@ -37,10 +39,13 @@ export default function Players({ player, onSelect }: Props) {
   const choosing = code !== undefined && chooser === code && !rival;
   const [query, setQuery] = useState("");
   const [favorites, setFavorites] = useState(false);
-  const { data, error } = useQuery(`${favorites}/${query}`, () => api.players(query, favorites), {
-    revision,
-    keep: true,
-  });
+  const [home, setHome] = useState("");
+  const [rank, setRank] = useState("");
+  const { data, error } = useQuery(
+    [favorites, home, rank, query].join("/"),
+    () => api.players({ query, favorites, homePlace: numberOf(home), rank }),
+    { revision, keep: true },
+  );
 
   const choose = (next: string) => {
     if (code === undefined || (!choosing && !rival)) return onSelect({ code: next });
@@ -65,6 +70,24 @@ export default function Players({ player, onSelect }: Props) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <div className="row">
+          <Choice
+            label=""
+            aria-label="所属"
+            none="全場の所属"
+            options={PLACES}
+            value={home}
+            onChange={(e) => setHome(e.target.value)}
+          />
+          <Choice
+            label=""
+            aria-label="ランク"
+            none="全ランク"
+            options={["S", "A", "B"].map((r) => [r, `${r} ランク`] as const)}
+            value={rank}
+            onChange={(e) => setRank(e.target.value)}
+          />
+        </div>
         <label className="check">
           <input type="checkbox" checked={favorites} onChange={(e) => setFavorites(e.target.checked)} />
           お気に入りだけ
@@ -74,6 +97,7 @@ export default function Players({ player, onSelect }: Props) {
           <p className="muted">
             {data.total.toLocaleString()} 人
             {data.total > data.players.length && `(先頭の ${data.players.length} 人を表示)`}
+            {rank && "。集めた中で最も新しい出走表のランクの順です"}
           </p>
         )}
         {data?.players.map((p) => (
@@ -84,7 +108,8 @@ export default function Players({ player, onSelect }: Props) {
               aria-current={p.code === code || p.code === rival || undefined}
               onClick={() => choose(p.code)}
             >
-              <span className="muted">{p.code}</span>
+              {/* 左端は、並び順の元。両方を出すと、名前が入りきらない */}
+              <span className="muted">{rank ? p.rank : p.code}</span>
               <strong>{personName(p.name)}</strong>
               <span className="muted">
                 {placeName(p.homePlace)}
