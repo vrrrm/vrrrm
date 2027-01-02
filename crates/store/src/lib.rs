@@ -94,13 +94,9 @@ impl Store {
         if !self.keeps_predictions()? {
             parse::strip_predictions(&mut body);
         }
-        let parsed = parse::parse(resource, &body);
-
         let tx = self.conn.transaction()?;
         let raw = raw::save(&tx, resource, &body, now)?;
-        if let Ok(parsed) = &parsed {
-            derive::write(&tx, resource, parsed, &raw.fetched_at, raw.id)?;
-        }
+        let parsed = derive::fill(&tx, resource, &body, &raw.fetched_at, raw.id)?;
         let blank = parsed.as_ref().is_ok_and(|p| p.is_blank());
         let version = parsed_by(parsed.is_ok());
         policy::record(&tx, resource, Some(raw.id), blank, version, now)?;
@@ -147,13 +143,10 @@ impl Store {
                 let fetched_at: String = row.get(2)?;
                 let resource: Resource = name.parse()?;
                 let body = raw::unpack(&row.get::<_, Vec<u8>>(3)?)?;
-                let parsed = parse::parse(&resource, &body);
+                let parsed = derive::fill(&tx, &resource, &body, &fetched_at, raw_id)?;
                 let version = parsed_by(parsed.is_ok());
                 match parsed {
-                    Ok(p) => {
-                        derive::write(&tx, &resource, &p, &fetched_at, raw_id)?;
-                        report.replayed += 1;
-                    }
+                    Ok(_) => report.replayed += 1,
                     Err(e) => report.failed.push((name.clone(), e.to_string())),
                 }
                 tx.prepare_cached(

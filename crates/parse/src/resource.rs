@@ -10,6 +10,14 @@ pub struct RaceKey {
     pub race_no: u8,
 }
 
+/// 番号は2桁まで
+const MAX_RACE_NO: u8 = 99;
+
+/// レース番号としてありえる数だけを残す
+pub(crate) fn race_no(n: Option<i64>) -> Option<i64> {
+    n.filter(|n| (1..=MAX_RACE_NO.into()).contains(n))
+}
+
 impl RaceKey {
     pub fn new(place: i64, date: Date, race_no: i64) -> Result<Self, ParseError> {
         let digit = |name, v: i64, max| {
@@ -18,7 +26,11 @@ impl RaceKey {
                 .filter(|n| (1..=max).contains(n))
                 .ok_or_else(|| ParseError::Invalid(name, v.to_string()))
         };
-        Ok(Self { date, place: digit("placeCode", place, 9)?, race_no: digit("raceNo", race_no, 99)? })
+        Ok(Self {
+            date,
+            place: digit("placeCode", place, 9)?,
+            race_no: digit("raceNo", race_no, MAX_RACE_NO)?,
+        })
     }
 
     /// `YYYYMMDD * 1000 + 場 * 100 + レース番号`

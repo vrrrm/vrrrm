@@ -35,6 +35,9 @@ pub enum ParseError {
     Missing(&'static str),
     #[error("{0} の値を読めません: {1}")]
     Invalid(&'static str, String),
+    /// 項目は読めても、表に入れられない(知らない場や、同じ車番の2行)。保存するときに分かる
+    #[error("応答の内容が表に合いません: {0}")]
+    Unfit(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]

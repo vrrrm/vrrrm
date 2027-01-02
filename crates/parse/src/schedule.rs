@@ -1,6 +1,7 @@
 use crate::ParseError;
+use crate::resource::race_no;
 use crate::scalar::{date, int, need_array, need_int, text};
-use jiff::{ToSpan, civil::Date};
+use jiff::{Span, civil::Date};
 use serde_json::Value;
 
 /// 数日間の開催。空の項目は `None` にし、保存側が既存の値を消さないようにする
@@ -50,9 +51,9 @@ pub(crate) fn parse_today(body: &Value) -> Result<Vec<MeetingDays>, ParseError> 
         .map(|v| {
             let meeting = Meeting::from_value(v)?;
             let day_no = need_int(v, "paragraphday")?;
-            let date = meeting
-                .period_start
-                .checked_add((day_no - 1).days())
+            let date = Span::new()
+                .try_days(day_no - 1)
+                .and_then(|days| meeting.period_start.checked_add(days))
                 .map_err(|_| ParseError::Invalid("paragraphday", day_no.to_string()))?;
             let day = RaceDay { date, day_no: Some(day_no), final_race_no: None };
             Ok(MeetingDays { meeting, days: vec![day] })
@@ -140,7 +141,7 @@ pub(crate) fn parse_recent(body: &Value) -> Result<Vec<MeetingDays>, ParseError>
                     Ok(RaceDay {
                         date,
                         day_no: nth.ok().filter(|n| *n > 0),
-                        final_race_no: int(d, "finalRaceNo").filter(|n| *n > 0),
+                        final_race_no: race_no(int(d, "finalRaceNo")),
                     })
                 })
                 .collect::<Result<_, ParseError>>()?;

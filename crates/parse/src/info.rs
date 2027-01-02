@@ -1,3 +1,4 @@
+use crate::resource::race_no;
 use crate::scalar::{int, real, text};
 use crate::{Meeting, ParseError};
 use serde_json::Value;
@@ -31,7 +32,7 @@ pub(crate) fn parse(body: &Value) -> Result<RaceInfo, ParseError> {
     Ok(RaceInfo {
         meeting: Meeting::from_value(body)?,
         day_no: int(body, "paragraphday"),
-        final_race_no: int(body, "finalRaceNo").filter(|n| *n > 0),
+        final_race_no: race_no(int(body, "finalRaceNo")),
         race_name: text(body, "raceName"),
         class_code: int(body, "classCode"),
         distance_m: int(body, "distance"),

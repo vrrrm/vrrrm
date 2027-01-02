@@ -1,9 +1,11 @@
 //! 解析した内容を表に書く。レース単位で消してから入れ直すので、訂正後に古い行が残らない。
 
 use parse::{
-    Meeting, MeetingDays, Odds, Parsed, Player, Program, RaceDay, RaceInfo, RaceKey, RaceResult, Resource,
+    Meeting, MeetingDays, Odds, ParseError, Parsed, Player, Program, RaceDay, RaceInfo, RaceKey, RaceResult,
+    Resource,
 };
-use rusqlite::{Connection, Result, params};
+use rusqlite::{Connection, Error, ErrorCode, Result, params};
+use serde_json::Value;
 
 /// 参照される側が後になる順
 const DERIVED: [&str; 11] = [
@@ -27,7 +29,33 @@ pub(crate) fn clear(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn write(
+/// 応答を読み、表に書く。読めないか、表に入れられない内容なら、表は前のままにして理由を返す。
+/// トランザクションの中で呼ぶ
+pub(crate) fn fill(
+    conn: &Connection,
+    resource: &Resource,
+    body: &Value,
+    fetched_at: &str,
+    raw_id: i64,
+) -> Result<Result<Parsed, ParseError>> {
+    let parsed = match parse::parse(resource, body) {
+        Ok(parsed) => parsed,
+        Err(e) => return Ok(Err(e)),
+    };
+    conn.execute_batch("SAVEPOINT fill")?;
+    let filled = match write(conn, resource, &parsed, fetched_at, raw_id) {
+        Ok(()) => Ok(parsed),
+        Err(Error::SqliteFailure(e, why)) if e.code == ErrorCode::ConstraintViolation => {
+            conn.execute_batch("ROLLBACK TO fill")?;
+            Err(ParseError::Unfit(why.unwrap_or_default()))
+        }
+        Err(e) => return Err(e),
+    };
+    conn.execute_batch("RELEASE fill")?;
+    Ok(filled)
+}
+
+fn write(
     conn: &Connection,
     resource: &Resource,
     parsed: &Parsed,
