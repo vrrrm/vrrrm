@@ -84,6 +84,12 @@ export function dayLabel(date: string, withYear = false): string {
   return withYear ? `${y}/${label}` : label;
 }
 
+/** "2026-12" を "2026年12月" にする */
+export function monthLabel(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return `${y}年${m}月`;
+}
+
 /** "2026-12-30T01:31:51" を "12/30 01:31" にする */
 export function timeLabel(stamp: string): string {
   const [date = "", time = ""] = stamp.split("T");

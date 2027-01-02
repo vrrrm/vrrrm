@@ -10,7 +10,7 @@ mod search;
 mod times;
 
 pub use compare::{Compared, Comparison};
-pub use days::{ComingRow, DayDetail, DayKey, DayPage, DayRow, FavoriteRun, LiveMeeting, TodayView};
+pub use days::{ComingRow, DayDetail, DayKey, DayMonth, DayRow, FavoriteRun, LiveMeeting, TodayView};
 pub use line::{RaceLine, TopRider};
 pub use memo::{MemoPage, PlayerMemoRow, RaceMemoRow};
 pub use player::{

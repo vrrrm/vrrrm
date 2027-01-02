@@ -1,12 +1,20 @@
 import { useState } from "react";
 import { api, type DayDetail, type DayRow, type RaceRef } from "../api";
 import { ErrorText, FetchButton } from "../components";
-import { dayLabel, hasAllResults, meetingName, missingOdds, PLACES, placeName, progressLabel, requestCount } from "../format";
+import {
+  dayLabel,
+  hasAllResults,
+  meetingName,
+  missingOdds,
+  monthLabel,
+  PLACES,
+  placeName,
+  progressLabel,
+  requestCount,
+} from "../format";
 import { useArrows, useQuery, useShared } from "../hooks";
 import RaceLines from "../RaceLines";
 import RacePane from "./RacePane";
-
-const PAGE = 100;
 
 interface Props {
   race: RaceRef | null;
@@ -16,10 +24,18 @@ interface Props {
 export default function Races({ race, onSelect }: Props) {
   const { revision } = useShared();
   const [place, setPlace] = useState<number | null>(null);
-  const [limit, setLimit] = useState(PAGE);
-  const { data, error } = useQuery(`${place}/${limit}`, () => api.days(place, limit), { revision, keep: true });
-
-  const byDate = Map.groupBy(data?.days ?? [], (d) => d.date);
+  /** 押して開け閉めした月。触っていなければ、いちばん新しい月と、選んだ日の月だけを開く */
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  /** 一覧で探す日 */
+  const [target, setTarget] = useState("");
+  const { data: months, error } = useQuery(`months/${place}`, () => api.dayMonths(place), { revision, keep: true });
+  const isOpen = (month: string) =>
+    toggled[month] ?? (month === months?.[0]?.month || month === race?.date.slice(0, 7));
+  const found = months?.some((m) => m.dates.includes(target));
+  const jump = (date: string) => {
+    setTarget(date);
+    if (date) setToggled({ ...toggled, [date.slice(0, 7)]: true });
+  };
   return (
     <section className="split">
       <aside>
@@ -28,10 +44,7 @@ export default function Races({ race, onSelect }: Props) {
           <select
             aria-label="場"
             value={place ?? ""}
-            onChange={(e) => {
-              setPlace(e.target.value ? Number(e.target.value) : null);
-              setLimit(PAGE);
-            }}
+            onChange={(e) => setPlace(e.target.value ? Number(e.target.value) : null)}
           >
             <option value="">全場</option>
             {PLACES.map(([code, name]) => (
@@ -54,29 +67,37 @@ export default function Races({ race, onSelect }: Props) {
         </details>
         <ErrorText>{error}</ErrorText>
         <OddsGaps place={place} race={race} onSelect={onSelect} />
-        {data?.days.length === 0 && (
+        {months?.length === 0 && (
           <p className="muted">
             まだ開催がありません。「最近の開催の一覧を取る」か「データ収集」から集めてください。
           </p>
         )}
-        {[...byDate].map(([date, days]) => (
-          <div key={date}>
-            <h3 className="date">{dayLabel(date, true)}</h3>
-            {days.map((d) => (
-              <DayButton
-                key={d.place}
-                day={d}
-                current={race?.place === d.place && race?.date === d.date}
-                onClick={() => onSelect({ place: d.place, date: d.date })}
-              />
-            ))}
+        {!!months?.length && (
+          <label className="row">
+            日付へ移る{" "}
+            <input
+              type="date"
+              value={target}
+              min={months.at(-1)?.dates.at(-1)}
+              max={months[0]?.dates[0]}
+              onChange={(e) => jump(e.target.value)}
+            />
+            {target && !found && <small role="status">この日の開催は、一覧にありません。</small>}
+          </label>
+        )}
+        {months?.map(({ month, count }) => (
+          <div key={month}>
+            <button
+              type="button"
+              className="month"
+              aria-expanded={isOpen(month)}
+              onClick={() => setToggled({ ...toggled, [month]: !isOpen(month) })}
+            >
+              {monthLabel(month)} <small>{count} 日分</small>
+            </button>
+            {isOpen(month) && <MonthDays place={place} month={month} race={race} target={target} onSelect={onSelect} />}
           </div>
         ))}
-        {data?.hasMore && (
-          <button type="button" onClick={() => setLimit(limit + PAGE)}>
-            さらに古い開催を出す
-          </button>
-        )}
       </aside>
       <div className="content">
         {race ? (
@@ -86,6 +107,42 @@ export default function Races({ race, onSelect }: Props) {
         )}
       </div>
     </section>
+  );
+}
+
+interface MonthProps {
+  place: number | null;
+  month: string;
+  race: RaceRef | null;
+  /** 見つけて、見えるところまで動かす日 */
+  target: string;
+  onSelect: (race: RaceRef) => void;
+}
+
+const show = (heading: HTMLElement | null) => heading?.scrollIntoView({ block: "start" });
+
+function MonthDays({ place, month, race, target, onSelect }: MonthProps) {
+  const { revision } = useShared();
+  const { data, error } = useQuery(`${place}/${month}`, () => api.days(place, month), { revision, keep: true });
+  return (
+    <>
+      <ErrorText>{error}</ErrorText>
+      {[...Map.groupBy(data ?? [], (d) => d.date)].map(([date, days]) => (
+        <div key={date}>
+          <h3 className="date" ref={date === target ? show : undefined} aria-current={date === target ? "date" : undefined}>
+            {dayLabel(date, true)}
+          </h3>
+          {days.map((d) => (
+            <DayButton
+              key={d.place}
+              day={d}
+              current={race?.place === d.place && race?.date === d.date}
+              onClick={() => onSelect({ place: d.place, date: d.date })}
+            />
+          ))}
+        </div>
+      ))}
+    </>
   );
 }
 

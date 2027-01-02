@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { inflateSync } from "node:zlib";
+import { monthLabel } from "../../src/format.ts";
 
 export const ROOT = path.join(import.meta.dirname, "../..");
 const EXE = path.join(ROOT, "target/debug/vrrrm.exe");
@@ -42,6 +43,12 @@ export function readRaw(db: string, resource: string): any {
   const last = readAll(db, resource).at(-1);
   assert.ok(last, `${resource} がない`);
   return last[1];
+}
+
+/** 架空の開催の、昨日の日付 */
+export function yesterday(db: string): string {
+  const [today] = readRaw(db, "hold/today").today;
+  return new Date(Date.parse(today.periodStartDate) - 86_400_000).toISOString().slice(0, 10);
 }
 
 /** 保存した応答だけから数えた、選手ごとの着順。`{選手: {"日付/場/R": 着順}}`。完走した走だけ */
@@ -230,6 +237,16 @@ export async function openApp({ dir, db }: { dir: string; db: string }, now?: st
   };
   await until("nav button");
   return app;
+}
+
+/** `day` の月を開いて、開催を選ぶ。今日が月の1日だと、昨日の月は畳まれている */
+export async function openDay(app: App, day: string, label = "3日目"): Promise<void> {
+  const month = JSON.stringify(monthLabel(day.slice(0, 7)));
+  await app.click("button.tab", "開催・レース");
+  await app.until("aside button.month");
+  await app.js(`[...document.querySelectorAll("aside button.month[aria-expanded=false]")]
+    .find((b) => b.textContent.startsWith(${month}))?.click()`);
+  await app.click("aside button.item", label);
 }
 
 /** 閉じた直後は WebView2 がまだファイルをつかんでいるので、少し待って消す */

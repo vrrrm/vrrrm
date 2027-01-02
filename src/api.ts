@@ -4,7 +4,7 @@ import type {
   AlertView,
   Comparison,
   DayDetail,
-  DayPage,
+  DayMonth,
   DayRow,
   Imported,
   MemoPage,
@@ -34,7 +34,8 @@ export const api = {
   // 保存したデータを読む。サイトには何も送らない
   overview: () => invoke<Overview>("overview"),
   today: () => invoke<TodayView>("today"),
-  days: (place: number | null, limit: number) => invoke<DayPage>("days", { place, limit }),
+  dayMonths: (place: number | null) => invoke<DayMonth[]>("day_months", { place }),
+  days: (place: number | null, month: string) => invoke<DayRow[]>("days", { place, month }),
   oddsGaps: (place: number | null) => invoke<DayRow[]>("odds_gaps", { place }),
   day: (place: number, date: string) => invoke<DayDetail | null>("day", { place, date }),
   race: (place: number, date: string, raceNo: number) =>

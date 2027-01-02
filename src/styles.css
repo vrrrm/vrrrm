@@ -376,6 +376,32 @@ h3.date {
   color: var(--muted);
 }
 
+/* 日付で探した日 */
+h3.date[aria-current] {
+  color: var(--accent);
+}
+
+/* 押すと、その月の開催日を開け閉めする */
+button.month {
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 0.3rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+}
+
+button.month::before {
+  content: "▸ ";
+}
+
+button.month[aria-expanded="true"]::before {
+  content: "▾ ";
+}
+
 button.item {
   display: flex;
   align-items: baseline;

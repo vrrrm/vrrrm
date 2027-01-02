@@ -48,19 +48,32 @@ fn names(days: &[store::DayRow]) -> Vec<(i64, &str)> {
 #[test]
 fn days_are_listed_from_the_newest() {
     let s = store();
-    let all = s.days(None, 10).unwrap();
-    assert_eq!(names(&all.days), [(3, "12-26"), (2, "12-25"), (3, "12-25"), (3, "12-24")]);
-    assert!(!all.has_more);
-    let d = &all.days[0];
+    let all = s.days(None, "2026-12").unwrap();
+    assert_eq!(names(&all), [(3, "12-26"), (2, "12-25"), (3, "12-25"), (3, "12-24")]);
+    let d = &all[0];
     assert_eq!((d.races, d.results, d.final_race_no, d.day_no), (2, 1, Some(12), Some(3)));
     assert_eq!((d.grade_name.as_deref(), d.first_start.as_deref()), (Some("普通開催"), Some("10:56")));
-    assert_eq!((all.days[1].races, all.days[1].results), (0, 0), "一覧にあるだけの日");
+    assert_eq!((all[1].races, all[1].results), (0, 0), "一覧にあるだけの日");
+    assert_eq!(names(&s.days(Some(2), "2026-12").unwrap()), [(2, "12-25")]);
+    assert_eq!(names(&s.days(None, "2026-11").unwrap()), []);
+}
 
-    let page = s.days(None, 2).unwrap();
-    assert_eq!((page.days.len(), page.has_more), (2, true));
-    let page = s.days(None, 4).unwrap();
-    assert_eq!((page.days.len(), page.has_more), (4, false), "ちょうどの件数");
-    assert_eq!(names(&s.days(Some(2), 10).unwrap().days), [(2, "12-25")]);
+#[test]
+fn days_are_grouped_by_month() {
+    let mut s = store();
+    let old = RaceKey::new(3, date(2026, 11, 30), 1).unwrap();
+    s.ingest(&Resource::Result(old), &fixtures::result(&old), later()).unwrap();
+    let months = |place| -> Vec<_> {
+        let months = s.day_months(place).unwrap();
+        months.into_iter().map(|m| (m.month, m.count, m.dates)).collect()
+    };
+    let month = |m: &str, count: usize, dates: &[&str]| {
+        (m.to_owned(), count, dates.iter().map(|d| format!("{m}-{d}")).collect::<Vec<_>>())
+    };
+    let december = month("2026-12", 4, &["26", "25", "24"]);
+    assert_eq!(months(None), [december, month("2026-11", 1, &["30"])], "同じ日の2場は、2と数える");
+    assert_eq!(months(Some(2)), [month("2026-12", 1, &["25"])]);
+    assert_eq!(names(&s.days(None, "2026-11").unwrap()), [(3, "11-30")]);
 }
 
 #[test]
@@ -1140,7 +1153,8 @@ fn days_never_collected_are_found_in_past_runs() {
     assert_eq!(list(&s, None, day(27).at(20, 0, 0, 0)).last(), Some(&all[6]), "今日はまだ途中");
 
     // 開催の一覧には足さないが、選べば集められる
-    assert!(s.days(None, 100).unwrap().days.iter().all(|d| d.date.as_str() > "2026-12-23"));
+    let listed = s.day_months(None).unwrap();
+    assert!(listed.iter().flat_map(|m| &m.dates).all(|d| d.as_str() > "2026-12-23"));
     let missed = s.day(6, day(2)).unwrap().unwrap();
     assert_eq!((missed.day.races, missed.races.len()), (0, 0));
     assert_eq!(missed.next.map(|d| (d.place, d.date)), Some((3, "2026-12-24".to_owned())));

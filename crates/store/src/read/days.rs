@@ -1,4 +1,3 @@
-use super::cut;
 use super::line::RaceLine;
 use super::times::{NextRace, moment, next_race};
 use crate::policy::{self, PARTIAL_RESULT};
@@ -44,9 +43,13 @@ pub struct DayRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
 #[serde(rename_all = "camelCase")]
-pub struct DayPage {
-    pub days: Vec<DayRow>,
-    pub has_more: bool,
+pub struct DayMonth {
+    /// "2026-12" の形
+    pub month: String,
+    /// 開催日の数。同じ日に2場であれば2
+    pub count: usize,
+    /// 開催のあった日。新しい順
+    pub dates: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -197,21 +200,41 @@ fn day_row(r: &Row<'_>) -> rusqlite::Result<DayRow> {
 }
 
 impl Store {
-    /// 開催日の一覧。新しい順
-    pub fn days(&self, place: Option<i64>, limit: usize) -> Result<DayPage, StoreError> {
+    /// 開催のあった月。新しい順
+    pub fn day_months(&self, place: Option<i64>) -> Result<Vec<DayMonth>, StoreError> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT race_date FROM {ALL_DAYS} WHERE ?1 IS NULL OR place_code = ?1 ORDER BY race_date DESC"
+        ))?;
+        let mut rows = stmt.query([place])?;
+        let mut months: Vec<DayMonth> = Vec::new();
+        while let Some(r) = rows.next()? {
+            let date: String = r.get(0)?;
+            let month = date.get(..7).unwrap_or(&date);
+            if months.last().is_none_or(|m| m.month != month) {
+                months.push(DayMonth { month: month.to_owned(), count: 0, dates: Vec::new() });
+            }
+            if let Some(last) = months.last_mut() {
+                last.count += 1;
+                if last.dates.last() != Some(&date) {
+                    last.dates.push(date);
+                }
+            }
+        }
+        Ok(months)
+    }
+
+    /// `month`("2026-12" の形)の開催日。新しい順
+    pub fn days(&self, place: Option<i64>, month: &str) -> Result<Vec<DayRow>, StoreError> {
         // 数を数えるのは、表示する行だけにする
         let columns = day_columns();
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {columns}
-               FROM (SELECT * FROM {ALL_DAYS} WHERE :place IS NULL OR place_code = :place
-                      ORDER BY race_date DESC, place_code LIMIT :limit) d {DAY_JOINS}
+               FROM (SELECT * FROM {ALL_DAYS}
+                      WHERE (:place IS NULL OR place_code = :place) AND substr(race_date, 1, 7) = :month) d {DAY_JOINS}
               ORDER BY d.race_date DESC, d.place_code"
         ))?;
-        let rows = stmt
-            .query_map(named_params! { ":place": place, ":limit": limit as i64 + 1 }, day_row)?
-            .collect::<Result<_, _>>()?;
-        let (days, has_more) = cut(rows, limit);
-        Ok(DayPage { days, has_more })
+        let rows = stmt.query_map(named_params! { ":place": place, ":month": month }, day_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// オッズが欠けていて、まだ公式サイトから取れるはずの日。まだ集めていない日も入る。

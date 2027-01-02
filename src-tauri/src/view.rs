@@ -4,7 +4,7 @@ use crate::clock;
 use crate::state::{Answer, AppState, site};
 use jiff::civil::Date;
 use store::{
-    BetType, Comparison, DayDetail, DayPage, DayRow, MemoPage, OddsHistory, PlayerDetail, PlayerPage,
+    BetType, Comparison, DayDetail, DayMonth, DayRow, MemoPage, OddsHistory, PlayerDetail, PlayerPage,
     RaceDetail, RaceKey, RacePage, RunFilter, SearchChoices, SearchPage, SearchQuery, TodayView,
 };
 use tauri::State;
@@ -29,8 +29,13 @@ pub fn today(state: State<'_, AppState>) -> Answer<TodayView> {
 }
 
 #[tauri::command(async)]
-pub fn days(state: State<'_, AppState>, place: Option<i64>, limit: usize) -> Answer<DayPage> {
-    state.with_store(|s| s.days(place, limit))
+pub fn day_months(state: State<'_, AppState>, place: Option<i64>) -> Answer<Vec<DayMonth>> {
+    state.with_store(|s| s.day_months(place))
+}
+
+#[tauri::command(async)]
+pub fn days(state: State<'_, AppState>, place: Option<i64>, month: String) -> Answer<Vec<DayRow>> {
+    state.with_store(|s| s.days(place, &month))
 }
 
 /// オッズが欠けていて、まだ取れるはずの日

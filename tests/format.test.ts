@@ -9,6 +9,7 @@ import {
   importLabel,
   jobLabel,
   missingOdds,
+  monthLabel,
   progressLabel,
   remaining,
   requestCount,
@@ -39,6 +40,7 @@ test("時間は、公式と同じ桁数で出す", () => {
 test("日付に曜日を付ける", () => {
   assert.equal(dayLabel("2026-12-26"), "12/26(土)");
   assert.equal(dayLabel("2026-03-01", true), "2026/3/1(日)");
+  assert.equal(monthLabel("2026-03"), "2026年3月");
   assert.equal(timeLabel("2026-12-30T01:31:51"), "12/30 01:31");
 });
 

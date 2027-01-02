@@ -74,7 +74,19 @@ prev: DayKey | null, next: DayKey | null, };
 
 export type DayKey = { place: number, date: string, };
 
-export type DayPage = { days: Array<DayRow>, hasMore: boolean, };
+export type DayMonth = { 
+/**
+ * "2026-12" の形
+ */
+month: string, 
+/**
+ * 開催日の数。同じ日に2場であれば2
+ */
+count: number, 
+/**
+ * 開催のあった日。新しい順
+ */
+dates: Array<string>, };
 
 /**
  * 1場の1開催日

@@ -2,7 +2,19 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { countRuns, expectedVersus, makeDemo, openApp, readAll, readRaw, removeDemo, type App } from "./app.ts";
+import {
+  countRuns,
+  expectedVersus,
+  makeDemo,
+  openApp,
+  openDay,
+  readAll,
+  readRaw,
+  removeDemo,
+  yesterday,
+  type App,
+} from "./app.ts";
+import { dayLabel, monthLabel } from "../../src/format.ts";
 
 let demo: ReturnType<typeof makeDemo>;
 let app: App;
@@ -11,9 +23,8 @@ let day: string;
 
 const name = (raw: string) => raw.replace(/\s+/g, " ");
 const PLACES = new Map([[2, "川口"], [3, "伊勢崎"], [4, "浜松"], [5, "飯塚"], [6, "山陽"]]);
-const openRace = async (raceNo: number, label = "3日目") => {
-  await app.click("button.tab", "開催・レース");
-  await app.click("aside button.item", label);
+const openRace = async (raceNo: number, label?: string) => {
+  await openDay(app, day, label);
   await app.click(".chips button", `${raceNo}R`);
   await app.until("h3", `${raceNo}R `);
 };
@@ -76,7 +87,7 @@ function runsOf(code: string): Map<string, Run> {
 before(async () => {
   demo = makeDemo();
   const [today] = readRaw(demo.db, "hold/today").today;
-  day = new Date(Date.parse(today.periodStartDate) - 86_400_000).toISOString().slice(0, 10);
+  day = yesterday(demo.db);
   // 今日の 1R の締切(10:27)の、5分と少し前から始める
   app = await openApp(demo, `${today.periodStartDate}T10:21:57`);
 });
@@ -141,8 +152,7 @@ test("お気に入りの選手が乗るレースと、これからの開催が�
 });
 
 test("1日の結果の表は、保存した応答と同じで、行を押すとそのレースが開く", async () => {
-  await app.click("button.tab", "開催・レース");
-  await app.click("aside button.item", "3日目");
+  await openDay(app, day);
   await app.until(".chips button[aria-current]", "一覧");
   const expected = [];
   for (let no = 1; no <= 12; no += 1) {
@@ -178,6 +188,55 @@ test("1日の結果の表は、保存した応答と同じで、行を押すと�
   await app.press("ArrowRight");
   await app.until("h3", "1R ");
   await app.click("button.tab", "本日の開催");
+});
+
+test("開催は月ごとに畳まれ、日付で移れる", async () => {
+  // 開催日。最近の開催の一覧か、集めた出走表にある
+  const held = new Set(
+    readAll(demo.db, "program/%").map(([resource]) => {
+      const [, place, date] = resource.split("/");
+      return `${date}/${place}`;
+    }),
+  );
+  for (const [, meetings] of readAll(demo.db, "hold/recent/%")) {
+    for (const m of meetings) for (const r of m.raceList) held.add(`${r.raceDate}/${m.placeCode}`);
+  }
+  const days = [...held].sort();
+  const count = (month: string) => days.filter((key) => key.startsWith(month)).length;
+  const months = [...new Set(days.map((key) => key.slice(0, 7)))].reverse();
+  const last = months.at(-1)!;
+  assert.ok(months.length > 2 && last !== day.slice(0, 7));
+
+  await openDay(app, day);
+  const headings = (): Promise<[string, string][]> =>
+    app.js(`[...document.querySelectorAll("aside button.month")].map((b) => [b.textContent, b.ariaExpanded])`);
+  // いちばん新しい月と、開いている開催の月だけが開いている
+  const open = new Set([months[0], day.slice(0, 7)]);
+  assert.deepEqual(
+    await headings(),
+    months.map((month) => [`${monthLabel(month)} ${count(month)} 日分`, String(open.has(month))]),
+  );
+  const shown = [...open].reduce((sum, month) => sum + count(month!), 0);
+  const items = () => app.count("aside button.item:not(.gaps *)");
+  assert.equal(await items(), shown);
+
+  // 畳んである月の日も、日付を入れれば出て、見えるところまで動く
+  const oldest = days[0]!.slice(0, 10);
+  await app.fill("aside input[type=date]", oldest);
+  await app.until("aside h3[aria-current]", dayLabel(oldest, true));
+  assert.equal(await items(), shown + count(last));
+  const inside = `(() => {
+    const [box, h] = ["aside", "aside h3[aria-current]"].map((s) => document.querySelector(s).getBoundingClientRect());
+    return h.top >= box.top && h.bottom <= box.bottom;
+  })()`;
+  assert.ok(await app.js(inside), "見えるところにない");
+  const next = new Date(Date.parse(oldest) + 3 * 86_400_000).toISOString().slice(0, 10);
+  assert.ok(!days.some((key) => key.startsWith(next)));
+  await app.fill("aside input[type=date]", next);
+  await app.until("aside [role=status]", "この日の開催は、一覧にありません。");
+  await app.fill("aside input[type=date]", "");
+  await app.click("aside button.month", monthLabel(last));
+  assert.equal(await items(), shown);
 });
 
 test("結果と出走表は、保存した応答と同じ", async () => {
