@@ -37,6 +37,8 @@ export const api = {
   dayMonths: (place: number | null) => invoke<DayMonth[]>("day_months", { place }),
   days: (place: number | null, month: string) => invoke<DayRow[]>("days", { place, month }),
   oddsGaps: (place: number | null) => invoke<DayRow[]>("odds_gaps", { place }),
+  /** 集めはじめたのに、結果がそろっていない日。`oddsGaps` にある日は除く */
+  resultGaps: (place: number | null) => invoke<DayRow[]>("result_gaps", { place }),
   day: (place: number, date: string) => invoke<DayDetail | null>("day", { place, date }),
   race: (place: number, date: string, raceNo: number) =>
     invoke<RaceDetail | null>("race", { place, date, raceNo }),

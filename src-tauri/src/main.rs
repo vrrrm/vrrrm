@@ -59,6 +59,7 @@ fn main() {
             view::day_months,
             view::days,
             view::odds_gaps,
+            view::result_gaps,
             view::day,
             view::race,
             view::open_result_page,

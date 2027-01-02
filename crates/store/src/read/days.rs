@@ -35,6 +35,8 @@ pub struct DayRow {
     pub races: i64,
     /// 結果のそろったレースの数。途中の結果は数えない
     pub results: i64,
+    /// 結果がもう出てこないと確かめたレースの数
+    pub no_result: i64,
     pub first_start: Option<String>,
     /// 締切後のオッズがあるか、公式サイトにもうないと確かめたレースの数。`final_race_no` より少なければ、欠けている
     pub odds: i64,
@@ -164,6 +166,9 @@ fn day_columns() -> String {
              OR EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id))),
     (SELECT COUNT(*) FROM races r WHERE r.place_code = d.place_code AND r.race_date = d.race_date
         AND EXISTS (SELECT 1 FROM results x WHERE x.race_id = r.race_id) AND NOT {PARTIAL_RESULT}),
+    (SELECT COUNT(*) FROM resource_state s
+      WHERE s.resource > 'result/' || d.place_code || '/' || d.race_date || '/'
+        AND s.resource < 'result/' || d.place_code || '/' || d.race_date || '0' AND s.state = 'gone'),
     (SELECT MIN(start_time) FROM races r WHERE r.place_code = d.place_code AND r.race_date = d.race_date),
     (SELECT COUNT(*) FROM resource_state s
        LEFT JOIN raw_responses w USING (raw_id)
@@ -194,9 +199,17 @@ fn day_row(r: &Row<'_>) -> rusqlite::Result<DayRow> {
         final_race_no: r.get(6)?,
         races: r.get(7)?,
         results: r.get(8)?,
-        first_start: r.get(9)?,
-        odds: r.get(10)?,
+        no_result: r.get(9)?,
+        first_start: r.get(10)?,
+        odds: r.get(11)?,
     })
+}
+
+impl DayRow {
+    /// この日のレースの数。最終レースが分からなければ、集めた数
+    fn total(&self) -> i64 {
+        self.final_race_no.unwrap_or(self.races)
+    }
 }
 
 impl Store {
@@ -257,7 +270,7 @@ impl Store {
         let mut gaps = Vec::new();
         for day in days {
             let missing = if day.races > 0 {
-                day.odds < day.final_race_no.unwrap_or(day.races)
+                day.odds < day.total()
             } else {
                 !policy::had_no_races(&self.conn, day.place, &day.date, now)?
             };
@@ -266,6 +279,28 @@ impl Store {
             }
         }
         Ok(gaps)
+    }
+
+    /// 集めはじめたのに、結果がそろっていない日。途中の結果のままのレースがあると残る。
+    /// 結果は後からでも取れるので、新しい日から。オッズも足りない日は `odds_gaps` にあるので除く
+    pub fn result_gaps(&self, place: Option<i64>, now: DateTime) -> Result<Vec<DayRow>, StoreError> {
+        let (from, before) = policy::odds_still_available(now);
+        let from = from.to_string();
+        let columns = day_columns();
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {columns}
+               FROM (SELECT DISTINCT place_code, race_date FROM races
+                      WHERE (:place IS NULL OR place_code = :place) AND race_date < :before) d {DAY_JOINS}
+              ORDER BY d.race_date DESC, d.place_code"
+        ))?;
+        let rows =
+            stmt.query_map(named_params! { ":place": place, ":before": before.to_string() }, day_row)?;
+        let mut days = rows.collect::<Result<Vec<_>, _>>()?;
+        days.retain(|d| {
+            let lacks_odds = d.date >= from && d.odds < d.total();
+            d.races > 0 && d.results + d.no_result < d.total() && !lacks_odds
+        });
+        Ok(days)
     }
 
     /// 1開催日。まだ集めていなくても、開催があったと分かっていれば返す

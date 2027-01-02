@@ -471,23 +471,40 @@ test("オッズの欠けた日とまだ集めていない日を、古い順の�
   assert.ok(expected.length > 5 && expected.length <= 20, `${expected.length} 日`);
 
   await app.click("button.tab", "開催・レース");
-  await app.until(".gaps h3", `オッズが足りない日 ${expected.length} 日(古い順)`);
-  assert.equal(await app.count(".gaps button", `${expected.length} 日分をまとめて集める`), 1);
-  assert.equal(await app.count(".gaps button.item"), 5);
-  await app.click(".gaps button", `ほかの ${expected.length - 5} 日も出す`);
+  await app.until(".missing-odds h3", `オッズが足りない日 ${expected.length} 日(古い順)`);
+  assert.equal(await app.count(".missing-odds button", `${expected.length} 日分をまとめて集める`), 1);
+  assert.equal(await app.count(".missing-odds button.item"), 5);
+  await app.click(".missing-odds button", `ほかの ${expected.length - 5} 日も出す`);
   const shown: string[][] = await app.js(
-    `[...document.querySelectorAll(".gaps button.item")].map((b) => [...b.children].map((c) => c.textContent.replace(/\\(.*/, "")))`,
+    `[...document.querySelectorAll(".missing-odds button.item")].map((b) => [...b.children].map((c) => c.textContent.replace(/\\(.*/, "")))`,
   );
   assert.deepEqual(shown, expected);
 
   // まだ何も集めていない日も、開けば集めるボタンがある
-  await app.click(".gaps button", "未収集");
+  await app.click(".missing-odds button", "未収集");
   await app.until(".content button", "この日の足りない分を集める");
   assert.equal(await app.count(".content table"), 0);
-  await app.click(".gaps button", "オッズ 9/12R");
+  await app.click(".missing-odds button", "オッズ 9/12R");
   await app.until(".content", "オッズが 3 レース分足りません。");
-  await app.click(".gaps button", "古い日だけにする");
-  assert.equal(await app.count(".gaps button.item"), 5);
+  await app.click(".missing-odds button", "古い日だけにする");
+  assert.equal(await app.count(".missing-odds button.item"), 5);
+});
+
+test("途中の結果のままの日を、一覧の先で見つけられる", async () => {
+  // 着があるのにタイムのない結果
+  const partial = readAll(demo.db, "result/%")
+    .filter(([, { raceResult }]) => raceResult.some((r: any) => r.order <= 8 && !r.raceTime))
+    .map(([resource]) => resource.split("/").slice(1));
+  assert.equal(partial.length, 1);
+  const [place, date, no] = partial[0] as [string, string, string];
+  await app.click("button.tab", "開催・レース");
+  await app.until(".gaps h3", "結果が足りない日 1 日");
+  assert.equal(await app.count(".gaps button.item", "結果 11/12R"), 1);
+  await app.click(".gaps button.item", "結果 11/12R");
+  await app.until(".content h2", `${PLACES.get(Number(place))} ${dayLabel(date, true)}`);
+  await app.until(".content", `途中の結果は ${no}R です。`);
+  await app.click(".chips button", `${no}R`);
+  await app.until(".content", "途中の結果です。");
 });
 
 test("メモは、書いたレースに残る", async () => {

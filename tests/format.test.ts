@@ -119,8 +119,10 @@ test("知らないコードを、知っているふりをして出さない", ()
 });
 
 test("集まり具合。結果がそろっても、オッズが欠けていれば分かる", () => {
-  const day = { finalRaceNo: 12, races: 12, results: 12, odds: 12 } as DayRow;
+  const day = { finalRaceNo: 12, races: 12, results: 12, noResult: 0, odds: 12 } as DayRow;
   assert.equal(progressLabel(day), "12R");
+  assert.equal(progressLabel({ ...day, results: 11 }), "結果 11/12R");
+  assert.equal(progressLabel({ ...day, results: 11, noResult: 1 }), "11R", "もう出てこない結果は待たない");
   assert.equal(progressLabel({ ...day, odds: 9 }), "オッズ 9/12R");
   assert.equal(progressLabel({ ...day, results: 11, odds: 9 }), "結果 11/12R", "結果が先");
   assert.equal(progressLabel({ ...day, finalRaceNo: null, odds: 0 }), "結果 12/?R");
@@ -137,7 +139,7 @@ test("送り終えるまでの時間は、幅を付けて出す", () => {
 });
 
 test("集めるのに送る件数の見当を出す", () => {
-  const day = { finalRaceNo: 12, races: 12, results: 12, odds: 12 } as DayRow;
+  const day = { finalRaceNo: 12, races: 12, results: 12, noResult: 0, odds: 12 } as DayRow;
   const none = { ...day, races: 0, results: 0, odds: 0 };
   assert.equal(requestCount(none), 48);
   assert.equal(requestCount({ ...none, finalRaceNo: 8 }), 32);
@@ -145,6 +147,8 @@ test("集めるのに送る件数の見当を出す", () => {
   assert.equal(requestCount({ ...day, odds: 9 }), 3);
   assert.equal(requestCount({ ...none, races: 1 }), 46, "1R の情報だけで止まった日");
   assert.equal(requestCount(day), 0);
+  assert.equal(requestCount({ ...day, results: 11 }), 1);
+  assert.equal(requestCount({ ...day, results: 11, noResult: 1 }), 0);
 });
 
 test("取り込んだ結果を言葉にする", () => {

@@ -131,8 +131,8 @@ export const trackLabel = (code: number | null) =>
 /** その日のレースの数。最終レースが分からなければ、集めた数 */
 const raceCount = (d: DayRow) => d.finalRaceNo ?? d.races;
 
-/** 結果は集まったか */
-export const hasAllResults = (d: DayRow) => d.finalRaceNo !== null && d.results >= d.finalRaceNo;
+/** 結果は集まったか。もう出てこないと確かめたレースは、待たない */
+export const hasAllResults = (d: DayRow) => d.finalRaceNo !== null && d.results + d.noResult >= d.finalRaceNo;
 
 /** オッズの足りないレースの数 */
 export const missingOdds = (d: DayRow) => Math.max(0, raceCount(d) - d.odds);
@@ -140,7 +140,7 @@ export const missingOdds = (d: DayRow) => Math.max(0, raceCount(d) - d.odds);
 /** この日を集めるのに送る件数の見当。1レースに、レース情報、出走表、結果、オッズの4件。最終レースが分からなければ12レースとみなすので、多めになる */
 export function requestCount(d: DayRow): number {
   const races = d.finalRaceNo ?? Math.max(d.races, 12);
-  return Math.max(0, (races - d.races) * 2 + (races - d.results) + (races - d.odds));
+  return Math.max(0, (races - d.races) * 2 + (races - d.results - d.noResult) + (races - d.odds));
 }
 
 /**

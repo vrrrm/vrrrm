@@ -68,6 +68,7 @@ export default function Races({ race, onSelect }: Props) {
         </details>
         <ErrorText>{error}</ErrorText>
         <OddsGaps place={place} race={race} onSelect={onSelect} />
+        <ResultGaps place={place} race={race} onSelect={onSelect} />
         {months?.length === 0 && (
           <p className="muted">
             まだ開催がありません。「最近の開催の一覧を取る」か「データ収集」から集めてください。
@@ -147,27 +148,68 @@ function MonthDays({ place, month, race, target, onSelect }: MonthProps) {
   );
 }
 
-/** オッズが足りない日の、はじめに出す数。集めはじめたときは、何十日もある */
+/** 足りない日の、はじめに出す数。集めはじめたときは、何十日もある */
 const GAPS = 5;
 /** 1度に集める日数。1日に送れる数を使い切ると、その日のレースも取れなくなるので、半分までにする */
 const BULK = 20;
 
 /** オッズは後から取れなくなるので、まだ集めていない日と欠けている日を、一覧の先頭にも出す */
-function OddsGaps({ place, race, onSelect }: { place: number | null; race: RaceRef | null; onSelect: (race: RaceRef) => void }) {
+function OddsGaps({ place, ...list }: { place: number | null } & ListProps) {
   const { revision } = useShared();
-  const [all, setAll] = useState(false);
   const { data, error } = useQuery(`gaps/${place}`, () => api.oddsGaps(place), { revision, keep: true });
   if (error) return <ErrorText>{error}</ErrorText>;
   if (!data?.length) return null;
-  const more = data.length - GAPS;
   return (
-    <div className="gaps">
+    <div className="gaps missing-odds">
       <h3 className="date">オッズが足りない日 {data.length} 日(古い順)</h3>
       <p className="muted">
         約1か月で、公式サイトから取れなくなります。未収集の日は、集めた出走表の過去成績などから見つけたものです。
       </p>
       <CollectGaps place={place} days={data.slice(0, BULK)} rest={data.length > BULK} />
-      {(all ? data : data.slice(0, GAPS)).map((d) => (
+      <GapDays
+        {...list}
+        days={data}
+        fewer="古い日だけにする"
+        label={(d) => (d.races === 0 ? "未収集" : `オッズ ${d.odds}/${d.odds + missingOdds(d)}R`)}
+      />
+    </div>
+  );
+}
+
+/** 結果が途中のままの日は、月を畳むと見えないので、ここに出す。後からでも取れるので、まとめて集めるボタンは置かない */
+function ResultGaps({ place, ...list }: { place: number | null } & ListProps) {
+  const { revision } = useShared();
+  const { data, error } = useQuery(`results/${place}`, () => api.resultGaps(place), { revision, keep: true });
+  if (error) return <ErrorText>{error}</ErrorText>;
+  if (!data?.length) return null;
+  return (
+    <div className="gaps">
+      <h3 className="date">結果が足りない日 {data.length} 日</h3>
+      <p className="muted">途中の結果のままか、まだ結果のないレースがあります。日を開くと、足りない分を集められます。</p>
+      <GapDays {...list} days={data} fewer="新しい日だけにする" label={progressLabel} />
+    </div>
+  );
+}
+
+interface ListProps {
+  race: RaceRef | null;
+  onSelect: (race: RaceRef) => void;
+}
+
+interface GapProps extends ListProps {
+  days: DayRow[];
+  /** 何が足りないか */
+  label: (day: DayRow) => string;
+  /** はじめの数だけに戻すボタンの名前 */
+  fewer: string;
+}
+
+function GapDays({ days, label, fewer, race, onSelect }: GapProps) {
+  const [all, setAll] = useState(false);
+  const more = days.length - GAPS;
+  return (
+    <>
+      {(all ? days : days.slice(0, GAPS)).map((d) => (
         <button
           key={`${d.place}/${d.date}`}
           type="button"
@@ -177,15 +219,15 @@ function OddsGaps({ place, race, onSelect }: { place: number | null; race: RaceR
         >
           <strong>{placeName(d.place)}</strong>
           <span>{dayLabel(d.date)}</span>
-          <span className="tag">{d.races === 0 ? "未収集" : `オッズ ${d.odds}/${d.odds + missingOdds(d)}R`}</span>
+          <span className="tag">{label(d)}</span>
         </button>
       ))}
       {more > 0 && (
         <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? "古い日だけにする" : `ほかの ${more} 日も出す`}
+          {all ? fewer : `ほかの ${more} 日も出す`}
         </button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -261,7 +303,7 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
       {data?.day.title && <p className="muted">{data.day.title}</p>}
       <ErrorText>{error}</ErrorText>
       {data === null && <p>この日のデータはありません。</p>}
-      {data && <CollectDay day={data.day} />}
+      {data && <CollectDay {...data} />}
       <div className="chips races">
         <button type="button" disabled={before === undefined} title="← キーでも移れます" onClick={() => open(before)}>
           ← 前のレース
@@ -301,10 +343,11 @@ function DayPane({ race, onSelect }: { race: RaceRef; onSelect: (race: RaceRef) 
 }
 
 /** 結果かオッズがそろっていない日だけに出す */
-function CollectDay({ day: d }: { day: DayRow }) {
+function CollectDay({ day: d, races }: DayDetail) {
   const { status, refresh } = useShared();
   const [error, setError] = useState<string | null>(null);
   const onlyOdds = hasAllResults(d);
+  const partial = races.filter((r) => r.partial).map((r) => `${r.raceNo}R`);
   if (onlyOdds && missingOdds(d) === 0) return null;
   const start = () => {
     setError(null);
@@ -319,6 +362,8 @@ function CollectDay({ day: d }: { day: DayRow }) {
         {onlyOdds
           ? `オッズが ${missingOdds(d)} レース分足りません。公式サイトでは、開催から約1か月で取れなくなります。`
           : "12レースの日で、約50件・2〜3分です。"}
+        {partial.length > 0 &&
+          ` 途中の結果は ${partial.join("、")} です。そのレースの「このレースを取り直す」なら、4件で済みます。`}
       </span>
       <ErrorText>{error}</ErrorText>
     </div>

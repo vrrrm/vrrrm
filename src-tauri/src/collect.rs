@@ -264,6 +264,7 @@ mod tests {
             final_race_no: None,
             races: 0,
             results: 0,
+            no_result: 0,
             first_start: None,
             odds: 0,
         };

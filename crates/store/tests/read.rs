@@ -1073,6 +1073,53 @@ fn days_with_missing_odds_are_listed_from_the_oldest() {
 }
 
 #[test]
+fn days_with_missing_results_are_listed_until_they_are_complete() {
+    let mut s = store();
+    let list = |s: &Store, place, now| -> Vec<(i64, String, i64, i64)> {
+        let days = s.result_gaps(place, now).unwrap();
+        days.into_iter().map(|d| (d.place, d.date[5..].to_owned(), d.results, d.no_result)).collect()
+    };
+    let row = |day: &str, results, no_result| (3, day.to_owned(), results, no_result);
+    // 12/26 は 12 レースのうち 1R だけ。オッズも足りない間は、そちらの一覧にある
+    let month_later = date(2027, 1, 27).at(9, 0, 0, 0);
+    assert_eq!(list(&s, None, later()), []);
+    assert_eq!(s.odds_gaps(None, later()).unwrap().len(), 4);
+    assert_eq!(list(&s, None, month_later), [row("12-26", 1, 0)], "一覧にあるだけの日は入れない");
+    for no in 1..=12 {
+        s.ingest(&Resource::Odds(key(3, 26, no)), &fixtures::odds(), later()).unwrap();
+    }
+    assert_eq!(list(&s, None, later()), [row("12-26", 1, 0)]);
+    assert_eq!(list(&s, Some(2), later()), []);
+    assert_eq!(list(&s, None, day(27).at(0, 59, 0, 0)), [], "開催の途中の日");
+
+    // 12R だけが途中の結果なら、残る
+    let result = |s: &mut Store, no, body: &Value, now| {
+        s.ingest(&Resource::Result(key(3, 26, no)), body, now).unwrap();
+    };
+    let mut partial = fixtures::result(&key(3, 26, 12));
+    fixtures::make_partial(&mut partial);
+    result(&mut s, 12, &partial, day(26).at(16, 0, 0, 0));
+    for no in 2..=10 {
+        result(&mut s, no, &fixtures::result(&key(3, 26, no)), later());
+    }
+    // 11R は、もう出てこないと分かるまで待つ
+    s.mark_empty(&Resource::Result(key(3, 26, 11)), later()).unwrap();
+    assert_eq!(list(&s, None, later()), [row("12-26", 10, 0)]);
+    s.mark_empty(&Resource::Result(key(3, 26, 11)), month_later).unwrap();
+    assert_eq!(list(&s, None, month_later), [row("12-26", 10, 1)]);
+    // 1レースだけの古い日も、新しい日の後ろに並ぶ
+    result(&mut s, 12, &partial, later());
+    assert_eq!(list(&s, None, later()), [], "開催日より後に取ったものは、それで確定");
+    let old = RaceKey::new(3, date(2026, 11, 2), 5).unwrap();
+    s.ingest(&Resource::Info(old), &fixtures::info(&old), later()).unwrap();
+    assert_eq!(list(&s, None, later()), [], "レース情報だけの日は、まだ集めていない");
+    s.ingest(&Resource::Result(old), &fixtures::result(&old), later()).unwrap();
+    let again = key(3, 25, 1);
+    s.ingest(&Resource::Result(again), &fixtures::result(&again), later()).unwrap();
+    assert_eq!(list(&s, None, month_later), [row("12-25", 1, 0), row("11-02", 1, 0)]);
+}
+
+#[test]
 fn a_day_lists_every_race_in_one_line() {
     let mut s = store();
     // 2R は1着が同着で、払戻も2通り。3R は上位だけの途中の結果、4R は出走表だけ

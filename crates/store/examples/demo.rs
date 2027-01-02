@@ -9,6 +9,7 @@
 
 use jiff::ToSpan;
 use jiff::civil::{Date, DateTime};
+use parse::fixtures::make_partial;
 use serde_json::{Map, Value, json};
 use std::error::Error;
 use std::path::PathBuf;
@@ -62,6 +63,8 @@ const COLLECTED: [usize; 4] = [4, 8, 13, 15];
 const MISSED_ODDS: [usize; 3] = [4, 5, 9];
 /// ナイターだった開催。最終日の 12R だけ、距離が長い
 const NIGHT: usize = 13;
+/// その最終日のうち、走り終えてすぐに取ったので、途中の結果のままのレース
+const PARTIAL: usize = 11;
 const RACES: usize = 12;
 /// 反則、戒告、再試走のあった、昨日のレース
 const NOTED: usize = 8;
@@ -303,6 +306,11 @@ impl Demo {
                 let mut result = self.result(race, &outcome, &chance);
                 if special == NOTED {
                     note(&mut result);
+                }
+                let mut fetched = fetched;
+                if day.night && race.no == PARTIAL {
+                    make_partial(&mut result);
+                    fetched = date.at(21, 0, 0, 0);
                 }
                 self.store.ingest(&Resource::Result(key), &result, fetched)?;
             }

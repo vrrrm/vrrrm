@@ -99,7 +99,11 @@ races: number,
 /**
  * 結果のそろったレースの数。途中の結果は数えない
  */
-results: number, firstStart: string | null, 
+results: number, 
+/**
+ * 結果がもう出てこないと確かめたレースの数
+ */
+noResult: number, firstStart: string | null, 
 /**
  * 締切後のオッズがあるか、公式サイトにもうないと確かめたレースの数。`final_race_no` より少なければ、欠けている
  */

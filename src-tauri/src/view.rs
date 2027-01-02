@@ -44,6 +44,12 @@ pub fn odds_gaps(state: State<'_, AppState>, place: Option<i64>) -> Answer<Vec<D
     state.with_store(|s| s.odds_gaps(place, clock::now()))
 }
 
+/// 集めはじめたのに、結果がそろっていない日
+#[tauri::command(async)]
+pub fn result_gaps(state: State<'_, AppState>, place: Option<i64>) -> Answer<Vec<DayRow>> {
+    state.with_store(|s| s.result_gaps(place, clock::now()))
+}
+
 #[tauri::command(async)]
 pub fn day(state: State<'_, AppState>, place: i64, date: String) -> Answer<Option<DayDetail>> {
     let date = read_date(&date)?;
