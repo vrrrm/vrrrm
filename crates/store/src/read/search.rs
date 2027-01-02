@@ -27,16 +27,19 @@ pub enum Trouble {
     Retrial,
 }
 
+/// 落車した側の名前。「落因」「落妨」は、名前からは落車させた側なので入れない
+const FELL: &str = "(x.accident_name = '落車' OR x.accident_name LIKE '%落')";
+
 impl Trouble {
-    fn condition(self) -> &'static str {
+    fn condition(self) -> String {
         match self {
-            Self::Fall => "x.accident_name LIKE '%落%'",
-            Self::Accident => "x.accident_name NOT LIKE '%落%' AND x.accident_name NOT LIKE '欠%'",
-            Self::Absent => "x.accident_name LIKE '欠%'",
-            Self::Flying => "x.foul_code = 'F'",
-            Self::StartFoul => "x.foul_code <> 'F'",
-            Self::Warned => "x.warned",
-            Self::Retrial => RETRIAL,
+            Self::Fall => FELL.to_owned(),
+            Self::Accident => format!("NOT {FELL} AND x.accident_name NOT LIKE '欠%'"),
+            Self::Absent => "x.accident_name LIKE '欠%'".to_owned(),
+            Self::Flying => "x.foul_code = 'F'".to_owned(),
+            Self::StartFoul => "x.foul_code <> 'F'".to_owned(),
+            Self::Warned => "x.warned".to_owned(),
+            Self::Retrial => RETRIAL.to_owned(),
         }
     }
 }
@@ -192,7 +195,7 @@ impl Store {
     ) -> Result<(Vec<T>, bool), StoreError> {
         let (like, kana) = like_patterns(q.player.as_deref().unwrap_or_default());
         let text = |s: &Option<String>| s.clone().filter(|s| !s.is_empty());
-        let trouble = q.trouble.map_or("TRUE", Trouble::condition);
+        let trouble = q.trouble.map_or_else(|| "TRUE".to_owned(), Trouble::condition);
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {columns}
                FROM races r

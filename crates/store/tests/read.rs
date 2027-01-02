@@ -859,7 +859,7 @@ fn search_finds_accidents_fouls_and_warnings() {
     let mut s = store();
     let race = key(3, 26, 1);
     let mut result = fixtures::result(&race);
-    for (index, name) in [(3, "自落"), (4, "他落"), (5, "内突"), (6, "停止"), (7, "欠責")] {
+    for (index, name) in [(3, "自落"), (4, "他落"), (5, "内突"), (6, "落妨"), (7, "欠責")] {
         fixtures::add_accident(&mut result, index);
         result["raceResult"][index]["accidentName"] = json!(name);
     }
