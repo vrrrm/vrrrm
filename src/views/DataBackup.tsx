@@ -1,13 +1,25 @@
 import { useState } from "react";
-import { api, type DataSummary, type RestorePlan } from "../api";
+import { api, type DataSummary, type RestorePlan, type SavedData } from "../api";
 import { ErrorText } from "../components";
 import { dayLabel, sizeLabel, timeLabel } from "../format";
+import { useQuery, useShared } from "../hooks";
 
 /** 入れ替えた後に画面を読み直すので、前のデータの場所を、ここに覚えておく */
 const KEPT = "restore-kept";
 
+const savedLabel = (saved: SavedData) =>
+  `${saved.races.toLocaleString()} レースとメモ ${saved.memos} 件、お気に入り ${saved.favorites} 人の控え(${sizeLabel(saved.bytes)})を作りました。${saved.path}`;
+
+/** 最後に控えを作った日と、知らせるか */
+function useBackupState() {
+  const { revision } = useShared();
+  return useQuery("backup", api.backupState, { revision, keep: true }).data;
+}
+
 /** 集めたデータもメモも入った、まるごとの控え */
 export default function DataBackup() {
+  const { touch } = useShared();
+  const state = useBackupState();
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,9 +39,8 @@ export default function DataBackup() {
   const save = async () => {
     const saved = await api.saveData();
     if (!saved) return;
-    setMessage(
-      `${saved.races.toLocaleString()} レースとメモ ${saved.memos} 件、お気に入り ${saved.favorites} 人の控え(${sizeLabel(saved.bytes)})を作りました。${saved.path}`,
-    );
+    setMessage(savedLabel(saved));
+    touch();
   };
   const choose = async () => setPlan(await api.planRestore());
   const restore = async () => {
@@ -48,6 +59,12 @@ export default function DataBackup() {
         集めたデータ、メモ、お気に入り、設定を、まるごと1つのファイルに写します。オッズとメモは後から集め直せないので、ときどき作って、この
         PC の外に置いておくと安心です。公式サイトのデータが入っているので、ほかの人には渡さないでください。
       </p>
+      {state && (
+        <p>
+          {state.madeAt ? `最後に作ったのは ${dayLabel(state.madeAt.slice(0, 10), true)} です。` : "作った記録は、まだありません。"}
+          <span className="muted">30 日以上たつと、画面の上で知らせます。</span>
+        </p>
+      )}
       <div className="row">
         <button type="button" disabled={!!busy || !!plan} onClick={act("控えを作っています…", save)}>
           控えを作る
@@ -97,6 +114,59 @@ export default function DataBackup() {
       {(busy || message) && <p role="status">{busy ?? message}</p>}
       <ErrorText>{error}</ErrorText>
     </>
+  );
+}
+
+/** しばらく控えを作っていないときだけ、どの画面でも上に出す */
+export function BackupReminder() {
+  const { touch } = useShared();
+  const state = useBackupState();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const act = (action: () => Promise<void>) => async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      touch();
+    } catch (e) {
+      setError(String(e));
+    }
+    setBusy(false);
+  };
+  const save = async () => {
+    const saved = await api.saveData();
+    if (saved) setMessage(savedLabel(saved));
+  };
+  if (!message && !state?.due) return null;
+  return (
+    <div className="banner notice" role="status">
+      <div className="row">
+        {message ?? (
+          <strong>
+            {state?.madeAt
+              ? `データの控えを、${dayLabel(state.madeAt.slice(0, 10), true)} から作っていません。`
+              : "データの控えを作った記録がありません。"}
+          </strong>
+        )}
+        {message ? (
+          <button type="button" onClick={() => setMessage(null)}>
+            閉じる
+          </button>
+        ) : (
+          <>
+            <button type="button" disabled={busy} onClick={act(save)}>
+              控えを作る
+            </button>
+            <button type="button" disabled={busy} onClick={act(api.putOffBackup)}>
+              あとで
+            </button>
+          </>
+        )}
+      </div>
+      <ErrorText>{error}</ErrorText>
+    </div>
   );
 }
 

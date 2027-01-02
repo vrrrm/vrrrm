@@ -1,7 +1,8 @@
 //! 集めたデータもメモも入った、データベースまるごとの控えを作り、戻す。
 
 use crate::queue::{HALT_REASON, HOLD_UNTIL};
-use crate::{Store, StoreError};
+use crate::{Store, StoreError, clock::stamp};
+use jiff::{ToSpan, civil::DateTime};
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde::Serialize;
@@ -32,6 +33,25 @@ pub struct RestorePlan {
     pub mine: DataSummary,
 }
 
+/// 人が最後に控えを作った日時
+const BACKED_UP_AT: &str = "backed_up_at";
+/// この日時までは、控えを作るように知らせない
+const BACKUP_LATER: &str = "backup_later";
+/// 控えを作ってから、知らせるまでの日数
+const BACKUP_DAYS: i64 = 30;
+/// 「あとで」と言われてから、また知らせるまでの日数
+const LATER_DAYS: i64 = 7;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub struct BackupState {
+    /// 人が最後に控えを作った日時
+    pub made_at: Option<String>,
+    /// 控えを作るように知らせるか
+    pub due: bool,
+}
+
 impl Store {
     pub fn summary(&self) -> Result<DataSummary, StoreError> {
         summary(&self.conn)
@@ -56,6 +76,42 @@ impl Store {
         let copy = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         check(&copy)?;
         summary(&copy)
+    }
+
+    /// 人に渡す控え。写しのほうに作った日時を入れるので、そこから戻した後も、いつの控えなのかが分かる
+    pub fn save_backup(&self, path: &Path, now: DateTime) -> Result<DataSummary, StoreError> {
+        let made = self.save_copy(path)?;
+        let marked = Connection::open(path).map_err(StoreError::from).and_then(|copy| {
+            copy.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (BACKED_UP_AT, stamp(now)),
+            )?;
+            Ok(made)
+        });
+        if marked.is_err() {
+            let _ = fs::remove_file(path);
+        }
+        marked
+    }
+
+    /// `save_backup` の控えが、人の選んだ場所に置けた
+    pub fn backup_made(&self, now: DateTime) -> Result<(), StoreError> {
+        self.set_setting(BACKED_UP_AT, Some(&stamp(now)))
+    }
+
+    pub fn put_off_backup(&self, now: DateTime) -> Result<(), StoreError> {
+        self.set_setting(BACKUP_LATER, Some(&stamp(now.saturating_add(LATER_DAYS.days()))))
+    }
+
+    /// 控えを作った記録がないか、古いときに知らせる。なくして困るものがまだなければ、知らせない
+    pub fn backup_state(&self, now: DateTime) -> Result<BackupState, StoreError> {
+        let made_at = self.setting(BACKED_UP_AT)?;
+        let old = made_at.as_ref().is_none_or(|at| *at <= stamp(now.saturating_sub(BACKUP_DAYS.days())));
+        let waiting = self.setting(BACKUP_LATER)?.is_some_and(|until| stamp(now) < until);
+        let mine = self.summary()?;
+        let empty = mine.races + mine.memos + mine.favorites == 0;
+        Ok(BackupState { made_at, due: old && !waiting && !empty })
     }
 
     /// 控えを `staged` に写し、いまの版で使える形にして、中身を比べる。控えにも、いまのデータにも手を付けない

@@ -99,6 +99,8 @@ fn main() {
             backup::export_user_data,
             backup::import_user_data,
             backup::save_data,
+            backup::backup_state,
+            backup::put_off_backup,
             backup::plan_restore,
             backup::restore,
             backup::cancel_restore,

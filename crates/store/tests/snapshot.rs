@@ -115,6 +115,36 @@ fn a_backup_brings_back_everything_as_it_was() {
 }
 
 #[test]
+fn an_old_or_missing_backup_is_reminded_until_put_off() {
+    let dir = Dir::new("due");
+    let (backup, staged) = (dir.at("控え.db"), dir.at("staged"));
+    let mut s = Store::open(&dir.at("a.db")).unwrap();
+    let due = |s: &Store, now| s.backup_state(now).unwrap().due;
+    assert!(!due(&s, at(27, 9)), "なくして困るものが、まだない");
+    s.set_memo(&fixtures::key(1), "メモ", at(27, 9)).unwrap();
+    assert_eq!(s.backup_state(at(27, 9)).unwrap(), store::BackupState { made_at: None, due: true });
+
+    s.put_off_backup(at(27, 9)).unwrap();
+    assert!(!due(&s, at(27, 9)));
+    assert!(!due(&s, date(2027, 1, 3).at(8, 59, 59, 0)));
+    assert!(due(&s, date(2027, 1, 3).at(9, 0, 0, 0)));
+
+    s.save_backup(&backup, at(28, 9)).unwrap();
+    assert_eq!(s.backup_state(at(28, 9)).unwrap().made_at, None, "置き終えるまでは、作ったことにしない");
+    s.backup_made(at(28, 9)).unwrap();
+    assert!(!due(&s, date(2027, 1, 27).at(8, 59, 59, 0)));
+    assert!(due(&s, date(2027, 1, 27).at(9, 0, 0, 0)));
+
+    // 戻した後は、その控えを作った日から数える
+    s.backup_made(date(2027, 1, 20).at(9, 0, 0, 0)).unwrap();
+    s.plan_restore(&backup, &staged).unwrap();
+    s.restore(&staged, &dir.at("kept.db")).unwrap();
+    let state = s.backup_state(date(2027, 1, 27).at(9, 0, 0, 0)).unwrap();
+    assert_eq!((state.made_at.as_deref(), state.due), (Some("2026-12-28T09:00:00"), true));
+    assert_eq!(memo(&s).as_deref(), Some("メモ"));
+}
+
+#[test]
 fn a_halted_collector_stays_halted() {
     let dir = Dir::new("halt");
     let (backup, staged) = (dir.at("b.db"), dir.at("staged"));

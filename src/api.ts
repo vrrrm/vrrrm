@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { AppInfo, CollectorStatus, Licenses, Overview, SavedData, SavedFile, Settings } from "./generated/app";
 import type {
   AlertView,
+  BackupState,
   Comparison,
   DayDetail,
   DayMonth,
@@ -41,7 +42,7 @@ export const api = {
   dayMonths: (place: number | null) => invoke<DayMonth[]>("day_months", { place }),
   days: (place: number | null, month: string) => invoke<DayRow[]>("days", { place, month }),
   oddsGaps: (place: number | null) => invoke<DayRow[]>("odds_gaps", { place }),
-  /** 集めはじめたのに、結果がそろっていない日。`oddsGaps` にある日は除く */
+  /** 集めたレースの中に、結果の足りないものがある日。`oddsGaps` にある日は除く */
   resultGaps: (place: number | null) => invoke<DayRow[]>("result_gaps", { place }),
   day: (place: number, date: string) => invoke<DayDetail | null>("day", { place, date }),
   /** この日を含む節の、選手ごとの着順 */
@@ -82,6 +83,8 @@ export const api = {
 
   // 集めたデータも入った、まるごとの控え。場所を選ばずに閉じたら null
   saveData: () => invoke<SavedData | null>("save_data"),
+  backupState: () => invoke<BackupState>("backup_state"),
+  putOffBackup: () => invoke<void>("put_off_backup"),
   planRestore: () => invoke<RestorePlan | null>("plan_restore"),
   /** `planRestore` で確かめた控えに入れ替える。返すのは、それまでのデータを残した場所 */
   restore: () => invoke<string>("restore"),

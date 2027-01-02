@@ -4,7 +4,7 @@ use crate::state::{Answer, AppState};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::{fs, io, io::Write};
-use store::{Imported, RestorePlan};
+use store::{BackupState, Imported, RestorePlan};
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
@@ -53,13 +53,16 @@ pub struct SavedData {
 /// 集めたデータもメモも、まるごと1つのファイルに写す。選ばずに閉じたら `None`
 #[tauri::command(async)]
 pub fn save_data(window: WebviewWindow, state: State<'_, AppState>) -> Answer<Option<SavedData>> {
-    let name = format!("vrrrm-データの控え-{}.db", crate::clock::now().date());
+    let now = crate::clock::now();
+    let name = format!("vrrrm-データの控え-{}.db", now.date());
     let dialog = dialog(&window, "データの控えを作る", DATA).set_file_name(name);
     let Some(path) = chosen(|| dialog.blocking_save_file())? else { return Ok(None) };
     if fs::canonicalize(&path).is_ok_and(|p| fs::canonicalize(state.path()).is_ok_and(|live| live == p)) {
         return Err("いま使っているデータの上には作れません。別の場所を選んでください".to_owned());
     }
-    let saved = replace(&path, |part| state.with_store(|s| s.save_copy(part)))?;
+    let saved = replace(&path, |part| state.with_store(|s| s.save_backup(part, now)))?;
+    // 記録できなくても、控えはもうできている
+    let _ = state.with_store(|s| s.backup_made(now));
     Ok(Some(SavedData {
         bytes: fs::metadata(&path).map_err(|e| e.to_string())?.len(),
         path: path.display().to_string(),
@@ -67,6 +70,18 @@ pub fn save_data(window: WebviewWindow, state: State<'_, AppState>) -> Answer<Op
         memos: saved.memos,
         favorites: saved.favorites,
     }))
+}
+
+/// 最後に控えを作った日時と、作るように知らせるか
+#[tauri::command(async)]
+pub fn backup_state(state: State<'_, AppState>) -> Answer<BackupState> {
+    state.with_store(|s| s.backup_state(crate::clock::now()))
+}
+
+/// 控えの知らせを、しばらく出さない
+#[tauri::command(async)]
+pub fn put_off_backup(state: State<'_, AppState>) -> Answer<()> {
+    state.with_store(|s| s.put_off_backup(crate::clock::now()))
 }
 
 /// 控えを選んで確かめ、いまのデータと比べる。まだ入れ替えない。選ばずに閉じたら `None`

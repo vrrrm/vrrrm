@@ -246,6 +246,7 @@ impl Demo {
             }
         }
         self.today(morning)?;
+        self.store.backup_made(morning.saturating_sub(3.days()))?;
 
         let players: Vec<Value> = self
             .riders

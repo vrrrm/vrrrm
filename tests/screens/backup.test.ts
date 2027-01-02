@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { dayLabel } from "../../src/format.ts";
 import { makeDemo, openApp, openDay, removeDemo, yesterday, type App } from "./app.ts";
 
 let demo: ReturnType<typeof makeDemo>;
@@ -11,7 +12,10 @@ let backup: string;
 before(async () => {
   demo = makeDemo();
   backup = path.join(demo.dir, "控え.db");
-  app = await openApp(demo, { pick: backup });
+  // 架空のデータは、今日の3日前に控えを作ったことになっている
+  const now = new Date(`${yesterday(demo.db)}T12:00:00Z`);
+  now.setUTCDate(now.getUTCDate() + 40);
+  app = await openApp(demo, { now: now.toISOString().slice(0, 19), pick: backup });
 });
 
 after(async () => {
@@ -27,6 +31,23 @@ const openMemo = async () => {
   await app.until("textarea");
 };
 const settings = () => app.click("button.tab", "設定");
+
+test("しばらく控えを作っていなければ知らせ、作ると消える", async () => {
+  const made = new Date(`${yesterday(demo.db)}T12:00:00Z`);
+  made.setUTCDate(made.getUTCDate() - 2);
+  const day = dayLabel(made.toISOString().slice(0, 10), true);
+  await app.until(".banner", `データの控えを、${day} から作っていません。`);
+  await settings();
+  await app.until(".narrow p", `最後に作ったのは ${day} です。`);
+  await app.click(".banner button", "控えを作る");
+  await app.until(".banner", `を作りました。${backup}`);
+  const state = await invoke("backup_state");
+  assert.equal(state.due, false);
+  await app.until(".narrow p", `最後に作ったのは ${dayLabel(state.madeAt.slice(0, 10), true)} です。`);
+  await app.click(".banner button", "閉じる");
+  assert.equal(await app.count(".banner"), 0);
+  fs.rmSync(backup);
+});
 
 test("控えを作り、後から変えたデータを、控えの時点に戻せる", async () => {
   await openMemo();
@@ -91,4 +112,25 @@ test("控えでないファイルは、わけを出して、何も変えない",
   assert.equal(fs.statSync(backup).size, size);
   assert.equal((await invoke("collector_status")).sentToday, 0);
   assert.deepEqual(app.errors, []);
+});
+
+test("「あとで」を押すと、開き直しても、しばらく知らせない", async () => {
+  await app.close();
+  const now = new Date(`${yesterday(demo.db)}T12:00:00Z`);
+  const open = async (days: number) => {
+    const at = new Date(now);
+    at.setUTCDate(at.getUTCDate() + days);
+    app = await openApp(demo, { now: at.toISOString().slice(0, 19) });
+  };
+  await open(80);
+  await app.click(".banner button", "あとで");
+  for (let i = 0; i < 100 && (await app.count(".banner")); i++) await new Promise((done) => setTimeout(done, 50));
+  assert.equal(await app.count(".banner"), 0);
+  await app.close();
+  await open(86);
+  await app.until("button.tab", "設定");
+  assert.equal((await invoke("backup_state")).due, false);
+  await app.close();
+  await open(88);
+  await app.until(".banner", "から作っていません。");
 });

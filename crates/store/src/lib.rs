@@ -20,7 +20,7 @@ pub use error::StoreError;
 pub use parse::{BetType, RaceKey, Resource};
 pub use queue::{Job, Priority, QueueCounts, Task};
 pub use read::*;
-pub use snapshot::{DataSummary, RestorePlan, discard};
+pub use snapshot::{BackupState, DataSummary, RestorePlan, discard};
 
 use jiff::civil::DateTime;
 use parse::PARSER_VERSION;

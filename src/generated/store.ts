@@ -38,6 +38,16 @@ races: Array<AlertRow>,
  */
 error: string | null, };
 
+export type BackupState = { 
+/**
+ * 人が最後に控えを作った日時
+ */
+madeAt: string | null, 
+/**
+ * 控えを作るように知らせるか
+ */
+due: boolean, };
+
 /**
  * これからの開催
  */
