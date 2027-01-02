@@ -4,7 +4,7 @@ use jiff::ToSpan;
 use jiff::civil::{Date, DateTime, date};
 use parse::{RaceKey, Resource, fixtures};
 use serde_json::{Value, json};
-use store::{BetType, RaceLine, RunFilter, SearchQuery, SearchRow, Store};
+use store::{BetType, RaceLine, RunFilter, SearchQuery, SearchRow, Store, Trouble};
 
 fn later() -> DateTime {
     date(2026, 12, 29).at(19, 0, 0, 0)
@@ -839,6 +839,45 @@ fn search_narrows_by_each_condition() {
     let blank =
         SearchQuery { player: Some(" ".into()), from: Some(String::new()), to: Some(String::new()), ..q() };
     assert_eq!(rows(blank).len(), 16);
+}
+
+#[test]
+fn search_finds_accidents_fouls_and_warnings() {
+    let mut s = store();
+    let race = key(3, 26, 1);
+    let mut result = fixtures::result(&race);
+    for (index, name) in [(3, "自落"), (4, "他落"), (5, "内突"), (6, "停止"), (7, "欠責")] {
+        fixtures::add_accident(&mut result, index);
+        result["raceResult"][index]["accidentName"] = json!(name);
+    }
+    fixtures::add_warning(&mut result, 4);
+    result["raceResult"][0]["foulCode"] = json!("F");
+    result["raceResult"][1]["foulCode"] = json!("W");
+    result["raceResult"][5]["foulCode"] = json!("F");
+    s.ingest(&Resource::Result(race), &result, later()).unwrap();
+    let mut program = fixtures::program(&race);
+    program["playerList"][4]["trialRetryCode"] = json!(1);
+    program["playerList"][0]["trialRetryCode"] = json!(5);
+    s.ingest(&Resource::Program(race), &program, later()).unwrap();
+    let other = key(2, 25, 5);
+    s.ingest(&Resource::Result(other), &fixtures::result(&other), later()).unwrap();
+
+    let cars = |trouble| -> Vec<i64> {
+        let q = SearchQuery { trouble: Some(trouble), ..SearchQuery::default() };
+        let races = s.search_races(&q).unwrap().rows;
+        assert_eq!(races.iter().map(|r| (r.place, r.race_no)).collect::<Vec<_>>(), [(3, 1)], "{trouble:?}");
+        s.search(&q).unwrap().rows.iter().map(|r| r.car_no).collect()
+    };
+    // 着の順は 4、5、7、8、3、6、2、1 号車。着のない車は、車番の順に後ろへ並ぶ
+    assert_eq!(cars(Trouble::Fall), [3, 8]);
+    assert_eq!(cars(Trouble::Accident), [2, 6]);
+    assert_eq!(cars(Trouble::Absent), [1]);
+    assert_eq!(cars(Trouble::Flying), [4, 6]);
+    assert_eq!(cars(Trouble::StartFoul), [5]);
+    assert_eq!(cars(Trouble::Warned), [4]);
+    assert_eq!(cars(Trouble::Retrial), [5]);
+    let first = &s.search(&SearchQuery { place: Some(3), ..SearchQuery::default() }).unwrap().rows[0];
+    assert_eq!((first.foul_code.as_deref(), first.warned, first.retrial), (Some("F"), true, false));
 }
 
 #[test]

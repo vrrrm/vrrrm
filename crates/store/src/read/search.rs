@@ -1,4 +1,5 @@
 use super::line::RaceLine;
+use super::race::RETRIAL;
 use super::{PLAYER_MATCH, cut, like_patterns};
 use crate::{Store, StoreError};
 use parse::BetType;
@@ -7,6 +8,38 @@ use serde::{Deserialize, Serialize};
 
 /// 一度に出す件数。これより多ければ、条件を絞ってもらう
 const LIMIT: usize = 1000;
+
+/// 着のほかにあったこと。1つの走に、いくつもあることがある
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "store.ts"))]
+#[serde(rename_all = "camelCase")]
+pub enum Trouble {
+    /// 「落車」「自落」「他落」など
+    Fall,
+    /// 落車と欠車のほかの、事故と失格
+    Accident,
+    /// 「欠車」と「欠責」
+    Absent,
+    Flying,
+    /// フライングのほかの、スタートの反則と戒告
+    StartFoul,
+    Warned,
+    Retrial,
+}
+
+impl Trouble {
+    fn condition(self) -> &'static str {
+        match self {
+            Self::Fall => "x.accident_name LIKE '%落%'",
+            Self::Accident => "x.accident_name NOT LIKE '%落%' AND x.accident_name NOT LIKE '欠%'",
+            Self::Absent => "x.accident_name LIKE '欠%'",
+            Self::Flying => "x.foul_code = 'F'",
+            Self::StartFoul => "x.foul_code <> 'F'",
+            Self::Warned => "x.warned",
+            Self::Retrial => RETRIAL,
+        }
+    }
+}
 
 /// 空の項目は条件にしない
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -36,6 +69,7 @@ pub struct SearchQuery {
     /// 発走したときの走路状態のコード
     pub track: Option<i64>,
     pub grade: Option<String>,
+    pub trouble: Option<Trouble>,
 }
 
 /// 集めたレースにある値。条件の選択肢にする
@@ -65,6 +99,9 @@ pub struct SearchRow {
     pub player_name: String,
     pub race_ms: Option<i64>,
     pub st_ms: Option<i64>,
+    pub foul_code: Option<String>,
+    pub warned: bool,
+    pub retrial: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -106,11 +143,14 @@ impl Store {
 
     /// 収集した結果から探す。1行が、1人の1走
     pub fn search(&self, q: &SearchQuery) -> Result<SearchPage, StoreError> {
-        let columns = "r.place_code, r.race_date, r.race_no, COALESCE(m.title, m.grade_name), x.finish_order,
-                    x.accident_name, x.car_no, x.player_code, p.name, x.race_ms, x.st_ms, r.race_name";
+        let columns = format!(
+            "r.place_code, r.race_date, r.race_no, COALESCE(m.title, m.grade_name), x.finish_order,
+                    x.accident_name, x.car_no, x.player_code, p.name, x.race_ms, x.st_ms, r.race_name,
+                    x.foul_code, x.warned, {RETRIAL}"
+        );
         let order = "ORDER BY r.race_date DESC, r.place_code, r.race_no,
                        x.finish_order IS NULL, x.finish_order, x.car_no";
-        let (rows, has_more) = self.matching(q, columns, order, |r| {
+        let (rows, has_more) = self.matching(q, &columns, order, |r| {
             Ok(SearchRow {
                 place: r.get(0)?,
                 date: r.get(1)?,
@@ -124,6 +164,9 @@ impl Store {
                 player_name: r.get(8)?,
                 race_ms: r.get(9)?,
                 st_ms: r.get(10)?,
+                foul_code: r.get(12)?,
+                warned: r.get(13)?,
+                retrial: r.get(14)?,
             })
         })?;
         Ok(SearchPage { rows, has_more })
@@ -149,6 +192,7 @@ impl Store {
     ) -> Result<(Vec<T>, bool), StoreError> {
         let (like, kana) = like_patterns(q.player.as_deref().unwrap_or_default());
         let text = |s: &Option<String>| s.clone().filter(|s| !s.is_empty());
+        let trouble = q.trouble.map_or("TRUE", Trouble::condition);
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {columns}
                FROM races r
@@ -175,6 +219,7 @@ impl Store {
                 -- 発走時点の天候がまだなら、走路状態の 0 は「良」ではなく未発表かもしれない
                 AND (:track IS NULL OR r.race_situation = :track AND r.race_weather IS NOT NULL)
                 AND (:grade IS NULL OR m.grade_name = :grade)
+                AND ({trouble})
               {order} LIMIT :limit"
         ))?;
         let params = named_params! {

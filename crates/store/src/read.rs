@@ -21,7 +21,7 @@ pub use race::{
     EntryRow, LapLine, MeetingRun, OddsHistory, OddsLine, OddsPoint, OddsRow, OddsView, PayoutRow,
     RaceDetail, ResultView, Sales, Weather,
 };
-pub use search::{RacePage, SearchChoices, SearchPage, SearchQuery, SearchRow};
+pub use search::{RacePage, SearchChoices, SearchPage, SearchQuery, SearchRow, Trouble};
 pub use times::NextRace;
 pub(crate) use times::moment;
 

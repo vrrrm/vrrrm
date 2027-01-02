@@ -613,9 +613,11 @@ test("検索で見つけたレースを開ける", async () => {
 });
 
 test("検索の条件ごとの件数は、保存した応答から数えた数と同じ", async () => {
-  const results = readAll(demo.db, "result/%").map(([resource, { raceResult }]) => {
+  const results = readAll(demo.db, "result/%").map(([resource, { raceResult, warningPlayerList }]) => {
     const race = resource.slice("result/".length);
-    return { race, info: readRaw(demo.db, `info/${race}`), rows: raceResult as any[] };
+    const warned = warningPlayerList.map((p: any) => p.carNo);
+    const rows: any[] = raceResult.map((r: any) => ({ ...r, warned: warned.includes(r.carNo) }));
+    return { race, info: readRaw(demo.db, `info/${race}`), rows };
   });
   const invoke = (command: string, args: object) =>
     app.js(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
@@ -644,6 +646,13 @@ test("検索の条件ごとの件数は、保存した応答から数えた数�
     ["車番", "4", count(() => true, (r) => r.carNo === 4)],
     ["ハンデ", "20", count(() => true, (r) => r.handicap === 20)],
     ["走路状態", `${track}`, count((r) => r.info.raceSituationCode === track)],
+    ["事故・反則", "fall", count(() => true, (r) => /落/.test(r.accidentName ?? ""))],
+    ["事故・反則", "accident", count(() => true, (r) => !!r.accidentName && !/落|欠/.test(r.accidentName))],
+    ["事故・反則", "absent", count(() => true, (r) => r.accidentName === "欠責")],
+    ["事故・反則", "flying", count(() => true, (r) => r.foulCode === "F")],
+    ["事故・反則", "startFoul", count(() => true, (r) => r.foulCode === "W")],
+    ["事故・反則", "warned", count(() => true, (r) => r.warned)],
+    ["事故・反則", "retrial", count(() => true, (r) => r.traialRetryCode === 1)],
   ];
   await app.click("button.tab", "検索");
   await app.click(".kinds button", "レース");

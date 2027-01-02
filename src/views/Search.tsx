@@ -1,7 +1,18 @@
 import { Activity, useContext, useState } from "react";
-import { api, type SearchQuery, type SearchRow } from "../api";
+import { api, type SearchQuery, type SearchRow, type Trouble } from "../api";
 import { Car, Choice, ErrorText, PlayerLink } from "../components";
-import { BETS, dayLabel, finishLabel, meetingName, numberOf, PLACES, placeName, seconds, TRACKS } from "../format";
+import {
+  BETS,
+  dayLabel,
+  finishLabel,
+  meetingName,
+  numberOf,
+  PLACES,
+  placeName,
+  raceNotes,
+  seconds,
+  TRACKS,
+} from "../format";
 import { LinksContext, useQuery, useShared } from "../hooks";
 import RaceLines from "../RaceLines";
 import Memos from "./Memos";
@@ -24,12 +35,22 @@ const BLANK = {
   orderMax: "",
   betType: "",
   minRefund: "",
+  trouble: "" as Trouble | "",
 };
 type Form = typeof BLANK;
 /** 文字を入れるか選ぶ項目と、印を付ける項目 */
 type Field<T> = { [K in keyof Form]: Form[K] extends T ? K : never }[keyof Form];
 const EIGHT = [1, 2, 3, 4, 5, 6, 7, 8];
 const ORDERS = EIGHT.map((n) => [n, `${n}着`] as const);
+const TROUBLES: readonly (readonly [Trouble, string])[] = [
+  ["fall", "落車"],
+  ["accident", "落車のほかの事故・失格"],
+  ["absent", "欠車"],
+  ["flying", "フライング"],
+  ["startFoul", "スタート戒告など"],
+  ["warned", "競走戒告"],
+  ["retrial", "再試走"],
+];
 const CARS = EIGHT.map((n) => [n, `${n}号車`] as const);
 
 /** 空欄は条件にしない */
@@ -52,6 +73,7 @@ function toQuery(form: Form): SearchQuery {
     handicap: numberOf(form.handicap),
     track: numberOf(form.track),
     grade: form.grade,
+    trouble: form.trouble || undefined,
   };
 }
 
@@ -153,6 +175,7 @@ function RaceSearch() {
           </label>
           <Choice label="距離" options={(choices?.distances ?? []).map((m) => [m, `${m}m`])} {...field("distance")} />
           <Choice label="走路状態" options={Object.entries(TRACKS)} {...field("track")} />
+          <Choice label="事故・反則" options={TROUBLES} {...field("trouble")} />
           <label className="check">
             <input {...check("memo")} /> メモのあるレース
           </label>
@@ -219,6 +242,7 @@ function Runs({ rows }: { rows: SearchRow[] }) {
           <th>選手</th>
           <th className="num">タイム</th>
           <th className="num">ST</th>
+          <th>備考</th>
         </tr>
       </thead>
       <tbody>
@@ -248,6 +272,7 @@ function Runs({ rows }: { rows: SearchRow[] }) {
             </td>
             <td className="num">{seconds(r.raceMs, 3)}</td>
             <td className="num">{seconds(r.stMs, 2)}</td>
+            <td>{raceNotes(r)}</td>
           </tr>
         ))}
       </tbody>

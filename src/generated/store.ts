@@ -439,9 +439,9 @@ raceName?: string, carNo?: number, handicap?: number,
 /**
  * 発走したときの走路状態のコード
  */
-track?: number, grade?: string, };
+track?: number, grade?: string, trouble?: Trouble, };
 
-export type SearchRow = { place: number, date: string, raceNo: number, title: string | null, raceName: string | null, finishOrder: number | null, accidentName: string | null, carNo: number, playerCode: string, playerName: string, raceMs: number | null, stMs: number | null, };
+export type SearchRow = { place: number, date: string, raceNo: number, title: string | null, raceName: string | null, finishOrder: number | null, accidentName: string | null, carNo: number, playerCode: string, playerName: string, raceMs: number | null, stMs: number | null, foulCode: string | null, warned: boolean, retrial: boolean, };
 
 /**
  * 場または車番ごとの集計
@@ -484,6 +484,11 @@ situation: number | null, runs: number, first: number, top2: number, top3: numbe
  * 走ごとに競走タイムから試走タイムを引いた値の平均。両方ある走だけで数える
  */
 avgGapMs: number | null, };
+
+/**
+ * 着のほかにあったこと。1つの走に、いくつもあることがある
+ */
+export type Trouble = "fall" | "accident" | "absent" | "flying" | "startFoul" | "warned" | "retrial";
 
 /**
  * 同じレースに乗る2人の、これまでの対戦。`car_no` の選手から見た回数
